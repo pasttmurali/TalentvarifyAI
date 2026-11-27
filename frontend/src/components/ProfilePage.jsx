@@ -25,6 +25,8 @@ import {
   Loader2,
   Mail,
   MapPin,
+  Phone,
+  Briefcase,
   Save,
   Settings,
   ShieldCheck,
@@ -35,6 +37,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiForm, apiRequest } from '../services/api';
+import CvReviewModal from './CvReviewModal';
 
 export default function ProfilePage({ user, token, onSave }) {
   const [form, setForm] = useState({
@@ -227,6 +230,38 @@ export default function ProfilePage({ user, token, onSave }) {
 
   const hasSkills = Boolean(String(form.technicalSkills).trim() || String(form.softSkills).trim());
 
+  // Profile strength checklist (display only)
+  const splitList = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
+  const technicalList = splitList(form.technicalSkills);
+  const softList = splitList(form.softSkills);
+  const completenessItems = user.role === 'candidate'
+    ? [
+        ['Photo', Boolean(profilePhotoUrl), 'profile-top'],
+        ['Headline', Boolean(form.headline.trim()), 'profile-details'],
+        ['Location', Boolean(form.location.trim()), 'profile-details'],
+        ['Phone', Boolean(form.phone.trim()), 'profile-details'],
+        ['About me', Boolean(form.bio.trim()), 'profile-details'],
+        ['CV', Boolean(user.cvFileName), 'profile-cv'],
+        ['Technical skills', technicalList.length > 0, 'profile-details'],
+        ['Soft skills', softList.length > 0, 'profile-details'],
+        ['GitHub', Boolean(form.githubUrl.trim()), 'profile-details'],
+        ['LinkedIn', Boolean(form.linkedinUrl.trim()), 'profile-details'],
+        ['Portfolio', Boolean(form.portfolioUrl.trim()), 'profile-details'],
+      ]
+    : [
+        ['Photo', Boolean(profilePhotoUrl), 'profile-top'],
+        ['Company', Boolean(form.company.trim()), 'profile-details'],
+        ['Location', Boolean(form.location.trim()), 'profile-details'],
+        ['Phone', Boolean(form.phone.trim()), 'profile-details'],
+        ['About', Boolean(form.bio.trim()), 'profile-details'],
+      ];
+  const completeness = Math.round((completenessItems.filter(([, done]) => done).length / completenessItems.length) * 100);
+  const missingItems = completenessItems.filter(([, done]) => !done);
+  const jumpTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const sectionNav = user.role === 'candidate'
+    ? [['profile-cv', 'CV import', FileText], ['profile-skills', 'Skills matrix', Layers], ['profile-github', 'GitHub evidence', Github], ['profile-details', 'Details', User]]
+    : [['profile-details', 'Details', User]];
+
   const profileTechnicalSkills = String(form.technicalSkills || '')
     .split(',')
     .map((skill) => skill.trim())
@@ -268,6 +303,27 @@ export default function ProfilePage({ user, token, onSave }) {
       }
     });
     return merged.join(', ');
+  };
+
+  // CV review: extracted details wait here until the candidate checks and confirms them
+  const [cvReview, setCvReview] = useState(null); // { update, records, fileName, counts }
+  const [cvReviewSaving, setCvReviewSaving] = useState(false);
+
+  const confirmCvReview = async (finalUpdate) => {
+    setCvReviewSaving(true);
+    try {
+      setForm((current) => ({ ...current, ...finalUpdate }));
+      await onSave(finalUpdate);
+      loadData();
+      const tech = finalUpdate.technicalSkills.split(',').filter((x) => x.trim()).length;
+      const softCount = finalUpdate.softSkills.split(',').filter((x) => x.trim()).length;
+      setCvMessage(`CV details checked and saved: ${tech} technical and ${softCount} soft skills.`);
+      setCvReview(null);
+    } catch (error) {
+      setCvError(error.message || 'Could not save your profile.');
+    } finally {
+      setCvReviewSaving(false);
+    }
   };
 
   const handleCvImport = async (file) => {
@@ -362,16 +418,14 @@ export default function ProfilePage({ user, token, onSave }) {
         ...(portfolioLink ? { portfolioUrl: portfolioLink } : {}),
       };
 
-      setForm((current) => ({ ...current, ...profileUpdate }));
-      onSave(profileUpdate);
+      // Show the review screen instead of saving straight away
+      const extracted = imported.structured_extraction || {};
+      setCvReview({
+        update: profileUpdate,
+        fileName: imported.filename || file.name,
+        records: { experience: extracted.experience || [], education: extracted.education || [], projects: extracted.projects || [] },
+      });
       loadData();
-
-      const techCount = extractedTech.length;
-      const softCount = extractedSoft.length;
-      const totalCount = extractedSkills.length;
-      setCvMessage(
-        `CV parsed with Gemini AI: ${techCount > 0 ? `${techCount} Technical & ${softCount} Soft skills` : `${totalCount} skills`} extracted and profile saved!`
-      );
     } catch (err) {
       setCvError(err.message || 'CV processing failed. Please check the backend.');
     } finally {
@@ -465,29 +519,87 @@ export default function ProfilePage({ user, token, onSave }) {
   };
 
   return (
-    <div className="mx-auto min-w-0 max-w-4xl space-y-6">
-      <div className="rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 p-5 text-white shadow-md sm:p-7">
-        <div className="flex items-center gap-4">
-          <div className="relative">
-            <div className="flex h-20 w-20 overflow-hidden items-center justify-center rounded-full bg-white/20 backdrop-blur-md ring-2 ring-white/40">
-              {profilePhotoUrl ? <img src={profilePhotoUrl} alt="Profile" className="h-full w-full object-cover" /> : <User size={32} />}
-            </div>
-            <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => uploadPhoto(e.target.files?.[0])} />
-            <button type="button" disabled={photoUploading} onClick={() => setShowPhotoSettings(true)} className="absolute -bottom-2 -right-2 rounded-full bg-white p-2 text-blue-700 shadow-md disabled:opacity-60" title="Profile photo settings">
-              {photoUploading ? <Loader2 size={15} className="animate-spin" /> : <Settings size={15} />}
-            </button>
-          </div>
-          <div>
-            <p className="text-sm font-medium text-blue-100 capitalize">{user.role} profile</p>
-            <h2 className="text-2xl font-extrabold tracking-tight">{user.name}</h2>
-            <p className="mt-1 flex min-w-0 items-center gap-1.5 break-all text-sm text-blue-100">
-              <Mail className="shrink-0" size={14} />
-              {user.email}
-            </p>
-          </div>
+    <div id="profile-top" className="mx-auto min-w-0 max-w-5xl scroll-mt-24 space-y-6">
+      {/* PROFILE HERO */}
+      <section className="overflow-hidden rounded-3xl border border-blue-100 bg-white shadow-soft">
+        <div className="relative h-32 bg-gradient-to-br from-blue-800 via-blue-600 to-indigo-500 sm:h-40">
+          <div className="absolute inset-0 bg-[url('/landing-network-bg.png')] bg-cover bg-center opacity-30 mix-blend-screen" />
+          <div className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
         </div>
-        {photoError && <p className="mt-4 rounded-lg bg-red-500/20 px-3 py-2 text-sm text-white">{photoError}</p>}
-      </div>
+        <div className="relative px-5 pb-6 sm:px-8">
+          <div className="-mt-14 flex flex-col gap-5 sm:-mt-16 sm:flex-row sm:items-end">
+            <div className="relative w-fit">
+              <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-3xl bg-gradient-to-br from-blue-100 to-blue-50 text-blue-700 shadow-lg ring-4 ring-white sm:h-32 sm:w-32">
+                {profilePhotoUrl ? <img src={profilePhotoUrl} alt="Profile" className="h-full w-full object-cover" /> : <User size={44} />}
+              </div>
+              <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => uploadPhoto(e.target.files?.[0])} />
+              <button type="button" disabled={photoUploading} onClick={() => setShowPhotoSettings(true)} className="absolute -bottom-2 -right-2 flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg ring-4 ring-white disabled:opacity-60" title="Profile photo settings" aria-label="Profile photo settings">
+                {photoUploading ? <Loader2 size={16} className="animate-spin" /> : <Settings size={16} />}
+              </button>
+            </div>
+            <div className="min-w-0 flex-1 sm:pb-1">
+              <h2 className="truncate text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">{form.name || user.name}</h2>
+              <p className="mt-0.5 font-semibold text-blue-700">{(user.role === 'recruiter' ? form.company : form.headline) || (user.role === 'recruiter' ? 'Add your company' : 'Add a professional headline')}</p>
+              <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold text-slate-600">
+                <span className="flex min-w-0 items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5"><Mail size={13} className="shrink-0" /><span className="truncate">{user.email}</span></span>
+                {form.location && <span className="flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5"><MapPin size={13} />{form.location}</span>}
+                {form.phone && <span className="flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5"><Phone size={13} />{form.phone}</span>}
+                {user.role === 'candidate' && Number(form.experience) > 0 && <span className="flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-amber-700"><Briefcase size={13} />{form.experience}+ years</span>}
+              </div>
+            </div>
+          </div>
+
+          {/* Quick stats */}
+          {user.role === 'candidate' && (
+            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                ['Technical skills', technicalList.length, Cpu, 'text-blue-600 bg-blue-50'],
+                ['Soft skills', softList.length, HeartHandshake, 'text-indigo-600 bg-indigo-50'],
+                ['GitHub', githubEvidence?.verification_status === 'verified' ? 'Verified' : form.githubUrl ? 'Linked' : 'Not added', Github, 'text-slate-800 bg-slate-100'],
+                ['CV', user.cvFileName ? 'Uploaded' : 'Not added', FileText, 'text-emerald-600 bg-emerald-50'],
+              ].map(([label, value, Icon, tone]) => (
+                <div key={label} className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-3">
+                  <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon size={19} /></span>
+                  <div className="min-w-0"><p className="truncate text-xs text-slate-500">{label}</p><p className="truncate font-extrabold text-slate-900">{value}</p></div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Missing items */}
+          {missingItems.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Complete your profile:</span>
+              {missingItems.map(([label, , target]) => (
+                <button key={label} type="button" onClick={() => (label === 'Photo' ? setShowPhotoSettings(true) : jumpTo(target))} className="rounded-full border border-dashed border-blue-300 px-3 py-1 text-xs font-bold text-blue-700 hover:border-solid hover:bg-blue-50">+ {label}</button>
+              ))}
+            </div>
+          )}
+          {photoError && <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{photoError}</p>}
+        </div>
+      </section>
+
+      {/* Section navigation */}
+      {sectionNav.length > 1 && (
+        <nav aria-label="Profile sections" className="sticky top-[72px] z-30 -mx-1 flex gap-2 overflow-x-auto rounded-2xl border border-blue-100 bg-white/85 p-1.5 shadow-sm backdrop-blur-xl">
+          {sectionNav.map(([id, label, Icon]) => (
+            <button key={id} type="button" onClick={() => jumpTo(id)} className="flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold text-slate-600 hover:bg-blue-50 hover:text-blue-800">
+              <Icon size={16} className="text-blue-500" /> {label}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {cvReview && (
+        <CvReviewModal
+          update={cvReview.update}
+          records={cvReview.records}
+          fileName={cvReview.fileName}
+          saving={cvReviewSaving}
+          onConfirm={confirmCvReview}
+          onCancel={() => { setCvReview(null); setCvMessage('CV uploaded. Your profile details were not changed.'); }}
+        />
+      )}
 
       {showPhotoSettings && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true">
@@ -514,7 +626,7 @@ export default function ProfilePage({ user, token, onSave }) {
       )}
 
       {user.role === 'candidate' && !hasSkills && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-5 text-amber-900 shadow-sm flex items-start gap-4">
+        <div className="flex items-start gap-4 rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 to-white p-5 text-amber-900 shadow-sm">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 border border-amber-300 text-amber-700">
             <AlertCircle size={22} />
           </div>
@@ -528,11 +640,11 @@ export default function ProfilePage({ user, token, onSave }) {
       )}
 
       {user.role === 'candidate' && (
-        <div className="space-y-4 rounded-2xl border border-blue-200 bg-white p-4 shadow-sm sm:p-7">
+        <div id="profile-cv" className="scroll-mt-36 space-y-4 rounded-3xl border border-blue-100 bg-white p-5 shadow-soft sm:p-7">
           <div className="flex items-center justify-between border-b pb-4">
             <div>
               <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <FileText className="text-blue-600" size={20} /> Import CV to Auto-Fill Skills
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50"><FileText className="text-blue-600" size={19} /></span> Import CV to Auto-Fill Skills
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">Upload your CV to automatically extract technical skills, soft skills, and experience with Gemini AI.</p>
             </div>
@@ -545,9 +657,9 @@ export default function ProfilePage({ user, token, onSave }) {
             onClick={() => fileInputRef.current?.click()}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); handleCvImport(e.dataTransfer.files?.[0]); }}
-            className="w-full rounded-xl border-2 border-dashed border-blue-300 bg-blue-50/60 p-6 text-center transition hover:bg-blue-100/50 disabled:opacity-60"
+            className="group w-full rounded-2xl border-2 border-dashed border-blue-300 bg-gradient-to-br from-blue-50/80 to-white p-8 text-center transition hover:border-blue-500 hover:bg-blue-50 disabled:opacity-60"
           >
-            {cvImporting ? <Loader2 className="mx-auto mb-2 animate-spin text-blue-600" size={24} /> : <Upload className="mx-auto mb-2 text-blue-600" size={24} />}
+            <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-blue-600 shadow-soft ring-1 ring-blue-100 transition group-hover:-translate-y-1">{cvImporting ? <Loader2 className="animate-spin" size={26} /> : <Upload size={26} />}</span>
             {cvImporting ? (
               <>
                 <p className="text-sm font-bold text-slate-800">
@@ -576,11 +688,11 @@ export default function ProfilePage({ user, token, onSave }) {
 
       {/* Multi-Source Technical Skills Matrix */}
       {user.role === 'candidate' && profileSkillMatrix.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+        <section id="profile-skills" className="scroll-mt-36 rounded-3xl border border-blue-100 bg-white p-5 shadow-soft sm:p-7">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
             <div>
               <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Layers className="text-blue-600" size={20} /> Multi-Source Technical Skills Matrix
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50"><Layers className="text-blue-600" size={19} /></span> Multi-Source Technical Skills Matrix
               </h3>
               <p className="text-xs text-slate-500">Cross-verified evidence combined from CV, Experience, Projects, and GitHub.</p>
             </div>
@@ -685,11 +797,11 @@ export default function ProfilePage({ user, token, onSave }) {
 
       {/* GitHub Evidence Section */}
       {user.role === 'candidate' && (
-        <section className="rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:p-7 space-y-4">
+        <section id="profile-github" className="scroll-mt-36 space-y-4 rounded-3xl border border-blue-100 bg-gradient-to-b from-slate-50 to-white p-5 shadow-soft sm:p-7">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-4">
             <div>
               <h4 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-                <Github size={20} className="text-slate-900" /> Verified GitHub Evidence & Historical Snapshots
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white"><Github size={18} /></span> Verified GitHub Evidence & Historical Snapshots
               </h4>
               <p className="mt-1 text-xs text-slate-500">
                 Public repository facts retrieved strictly from GitHub API. Snapshots are persistent and never overwritten.
@@ -798,8 +910,8 @@ export default function ProfilePage({ user, token, onSave }) {
       )}
 
       {/* Form Section */}
-      <form onSubmit={submit} className="space-y-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-7">
-        <h3 className="text-lg font-bold text-slate-900 border-b pb-4">Personal & Professional Information</h3>
+      <form id="profile-details" onSubmit={submit} className="scroll-mt-36 space-y-6 rounded-3xl border border-blue-100 bg-white p-5 shadow-soft sm:p-7">
+        <h3 className="flex items-center gap-2 border-b pb-4 text-lg font-bold text-slate-900"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50"><User className="text-blue-600" size={19} /></span> Personal & Professional Information</h3>
 
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Full name" value={form.name} onChange={(v) => update('name', v)} required />
@@ -1253,7 +1365,7 @@ export default function ProfilePage({ user, token, onSave }) {
 
 function EvidenceMetric({ label, value, icon }) {
   return (
-    <div className="rounded-xl bg-white p-3.5 ring-1 ring-slate-200 shadow-sm">
+    <div className="rounded-2xl bg-white p-4 ring-1 ring-blue-100 shadow-sm transition hover:-translate-y-0.5 hover:shadow-soft">
       <p className="text-xs text-slate-500 flex items-center justify-between">
         {label}
         {icon}
@@ -1558,8 +1670,8 @@ function Field({ label, value, onChange, placeholder, required, icon, type = 'te
   }
   return (
     <div>
-      <label className="block text-sm font-semibold text-slate-700">{label}</label>
-      <div className="relative mt-2">
+      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">{label}</label>
+      <div className="relative mt-1.5">
         {icon && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">{icon}</span>}
         <input
           type={type}
@@ -1568,7 +1680,7 @@ function Field({ label, value, onChange, placeholder, required, icon, type = 'te
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className={`w-full rounded-xl border border-slate-300 py-3 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100 ${
+          className={`w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pr-3 text-sm outline-none transition hover:border-blue-200 focus:bg-white ${
             icon ? 'pl-10' : 'pl-3'
           }`}
         />

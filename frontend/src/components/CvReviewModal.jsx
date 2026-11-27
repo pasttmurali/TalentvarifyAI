@@ -1,0 +1,131 @@
+import React, { useState } from 'react';
+import { AlertCircle, Briefcase, CheckCircle2, FolderGit2, GraduationCap, Plus, X } from 'lucide-react';
+
+const split = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
+
+function SkillEditor({ label, skills, setSkills, tone }) {
+  const [draft, setDraft] = useState('');
+  const add = () => {
+    const values = split(draft);
+    const lower = skills.map((s) => s.toLowerCase());
+    setSkills([...skills, ...values.filter((v) => !lower.includes(v.toLowerCase()))]);
+    setDraft('');
+  };
+  return (
+    <div>
+      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{label} <span className="font-normal normal-case text-slate-400">({skills.length})</span></p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {skills.map((skill) => (
+          <span key={skill} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>
+            {skill}
+            <button type="button" onClick={() => setSkills(skills.filter((s) => s !== skill))} aria-label={`Remove ${skill}`} className="rounded-full p-0.5 hover:bg-black/10"><X size={12} /></button>
+          </span>
+        ))}
+        {!skills.length && <span className="text-xs text-slate-400">None found. Add them below.</span>}
+      </div>
+      <div className="mt-2 flex gap-2">
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+          placeholder="Add a missing skill (comma-separate several)" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm" />
+        <button type="button" onClick={add} className="rounded-xl bg-slate-900 px-3 text-white" aria-label={`Add ${label}`}><Plus size={16} /></button>
+      </div>
+    </div>
+  );
+}
+
+function Input({ label, value, onChange, type = 'text', multiline = false }) {
+  const className = 'mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm';
+  return (
+    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+      {label}
+      {multiline
+        ? <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={3} className={`${className} normal-case tracking-normal`} />
+        : <input type={type} value={value} onChange={(e) => onChange(e.target.value)} className={`${className} normal-case tracking-normal`} />}
+    </label>
+  );
+}
+
+/**
+ * Review screen shown after CV extraction. The candidate checks and corrects what the AI
+ * extracted before it is saved to the profile.
+ *   update   - the profile fields that would be saved
+ *   records  - extracted experience / education / projects (read-only summary)
+ *   onConfirm(finalUpdate), onCancel()
+ */
+export default function CvReviewModal({ update, records = {}, fileName, onConfirm, onCancel, saving = false }) {
+  const [fields, setFields] = useState({
+    name: update.name || '', headline: update.headline || '', phone: update.phone || '', location: update.location || '',
+    bio: update.bio || '', experience: update.experience ?? '', linkedinUrl: update.linkedinUrl || '', githubUrl: update.githubUrl || '', portfolioUrl: update.portfolioUrl || '',
+  });
+  const [technical, setTechnical] = useState(split(update.technicalSkills));
+  const [soft, setSoft] = useState(split(update.softSkills));
+  const set = (key) => (value) => setFields((current) => ({ ...current, [key]: value }));
+
+  const confirm = () => {
+    const combined = Array.from(new Set([...technical, ...soft])).join(', ');
+    onConfirm({
+      ...update, ...fields,
+      experience: fields.experience === '' ? 0 : Number(fields.experience),
+      technicalSkills: technical.join(', '), softSkills: soft.join(', '), skills: combined,
+    });
+  };
+
+  const experience = records.experience || [];
+  const education = records.education || [];
+  const projects = records.projects || [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="cv-review-title">
+      <div className="my-6 w-full max-w-3xl rounded-3xl bg-white shadow-2xl">
+        <div className="border-b border-slate-100 px-6 py-5">
+          <h3 id="cv-review-title" className="flex items-center gap-2 text-xl font-extrabold text-slate-900"><CheckCircle2 className="text-emerald-500" size={22} /> Check your CV details</h3>
+          <p className="mt-1 text-sm text-slate-500">We read <strong>{fileName}</strong> with AI. Please check everything below, fix mistakes, remove wrong skills and add missing ones, then save.</p>
+          <p className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <AlertCircle size={15} className="mt-0.5 shrink-0" /> AI extraction can miss details or guess wrong, especially for designed or scanned CVs. Recruiters see what you save here.
+          </p>
+        </div>
+
+        <div className="max-h-[65vh] space-y-6 overflow-y-auto px-6 py-5">
+          <section className="grid gap-4 sm:grid-cols-2">
+            <Input label="Full name" value={fields.name} onChange={set('name')} />
+            <Input label="Professional headline" value={fields.headline} onChange={set('headline')} />
+            <Input label="Phone" value={fields.phone} onChange={set('phone')} />
+            <Input label="Location" value={fields.location} onChange={set('location')} />
+            <Input label="Experience (years)" type="number" value={fields.experience} onChange={set('experience')} />
+            <Input label="GitHub URL" value={fields.githubUrl} onChange={set('githubUrl')} />
+            <Input label="LinkedIn URL" value={fields.linkedinUrl} onChange={set('linkedinUrl')} />
+            <Input label="Portfolio URL" value={fields.portfolioUrl} onChange={set('portfolioUrl')} />
+            <div className="sm:col-span-2"><Input label="About me" value={fields.bio} onChange={set('bio')} multiline /></div>
+          </section>
+
+          <section className="space-y-5 rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
+            <SkillEditor label="Technical skills" skills={technical} setSkills={setTechnical} tone="bg-blue-50 text-blue-800 ring-1 ring-blue-100" />
+            <SkillEditor label="Soft skills" skills={soft} setSkills={setSoft} tone="bg-indigo-50 text-indigo-800 ring-1 ring-indigo-100" />
+          </section>
+
+          {(experience.length > 0 || education.length > 0 || projects.length > 0) && (
+            <section>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Also found in your CV</p>
+              <div className="mt-2 grid gap-3 sm:grid-cols-3">
+                {[[Briefcase, 'Work experience', experience.map((e) => `${e.role || e.position || 'Role'}${e.company ? ` · ${e.company}` : ''}${e.duration_months ? ` (${Math.round(e.duration_months / 12 * 10) / 10} yrs)` : ''}`)],
+                  [GraduationCap, 'Education', education.map((e) => e.qualification || e.degree || e.institution || 'Education')],
+                  [FolderGit2, 'Projects', projects.map((p) => p.name || 'Project')]].map(([Icon, label, items]) => (
+                  <div key={label} className="rounded-2xl border border-slate-200 p-3 text-sm">
+                    <p className="flex items-center gap-1.5 font-bold text-slate-800"><Icon size={15} className="text-blue-500" /> {label} ({items.length})</p>
+                    <ul className="mt-1.5 space-y-1 text-xs text-slate-600">{items.slice(0, 5).map((item, i) => <li key={i} className="truncate">• {item}</li>)}</ul>
+                    {!items.length && <p className="mt-1 text-xs text-slate-400">None found</p>}
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-slate-400">You can edit or add work experience, education and projects after saving, in the profile sections below.</p>
+            </section>
+          )}
+        </div>
+
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-6 py-4 sm:flex-row sm:justify-end">
+          <button type="button" disabled={saving} onClick={onCancel} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">Don't update my profile</button>
+          <button type="button" disabled={saving || !fields.name.trim()} onClick={confirm} className="rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? 'Saving...' : 'Looks good, save to profile'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}

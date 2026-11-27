@@ -45,7 +45,11 @@ GITHUB_TOKEN=your_fine_grained_token
 Public profiles also work without a token, but GitHub applies a much lower anonymous API rate
 limit. The token stays in the backend; candidates only submit a public profile URL or username.
 
-## Demo accounts
+## Optional demo accounts
+
+Demo data is disabled by default so an empty database stays empty and only email-verified
+accounts are accepted. For local demonstrations only, set `SEED_DEMO_DATA=true` in
+`backend/.env`, then restart the backend. This creates:
 
 - Candidate: `candidate@gmail.com` / `abcd123@`
 - Recruiter: `recruiter@gmail.com` / `abcd123@`

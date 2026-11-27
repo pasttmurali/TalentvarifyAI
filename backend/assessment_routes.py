@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 from bson import ObjectId
 from database import db
+from validation import clean_text
 from domain import AI_CATEGORIES, DEFAULT_WEIGHTS, PROFILE_CATEGORIES, ScoreWeights, audit, duration_months, identifier, normalized, utcnow
 from enterprise_evaluation import (DECISIONS, DEFAULT_BANDS, evaluate_eligibility, normalized_stage,
                                    pending_decision, profile_totals, recommendation, score_interview)
@@ -46,6 +47,10 @@ def build_assessment_router(require_session):
             if user.get("role") != "candidate":
                 raise HTTPException(403, "Only candidates can use the 'me' profile alias.")
             return user["id"]
+        if user.get("role") == "recruiter":
+            job_ids = [job["id"] for job in db.jobs.find({"recruiterId": user["id"]}, {"id": 1})]
+            if not job_ids or not db.applications.find_one({"userId": candidate_id, "jobId": {"$in": job_ids}}, {"_id": 1}):
+                raise HTTPException(403, "Candidate is not linked to your jobs.")
         if user.get("role") == "candidate" and candidate_id != user.get("id"):
             raise HTTPException(403, "Not authorized to view another candidate's evidence.")
         return candidate_id
@@ -334,7 +339,10 @@ def build_assessment_router(require_session):
                 old = float(payload.get("final_interview_score", 0)); stage = normalized_stage(old / maximum * 100 if maximum else 0, maximum)
         except (TypeError, ValueError) as exc: raise HTTPException(422, str(exc)) from exc
         version = db.interviews.count_documents({"application_id": application_id}) + 1
-        item = {**payload, **stage, "id": identifier(), "application_id": application_id, "interviewer_id": user["id"],
+        safe = {key: payload[key] for key in ("scorecard", "notes", "interview_type", "final_interview_score") if key in payload}
+        if "notes" in safe:
+            safe["notes"] = clean_text(safe["notes"], "Notes", 3000, multiline=True)
+        item = {**safe, **stage, "id": identifier(), "application_id": application_id, "interviewer_id": user["id"],
                 "interview_scorecard_version": version, "created_at": utcnow()}
         db.interviews.insert_one(item); audit(db, "structured_interview_saved", user["id"], "application", application_id, {"interview_id": item["id"], "version": version}); return clean(item)
 
@@ -346,7 +354,12 @@ def build_assessment_router(require_session):
         try: stage = normalized_stage(payload.get("normalized_percentage", payload.get("raw_score")), maximum)
         except (TypeError, ValueError) as exc: raise HTTPException(422, str(exc)) from exc
         version = db.technical_assessments.count_documents({"application_id": application_id}) + 1
-        item = {**payload, **stage, "id": identifier(), "application_id": application_id, "assessment_version": version,
+        safe = {key: payload[key] for key in ("assessment_type", "notes", "raw_score", "normalized_percentage") if key in payload}
+        if "notes" in safe:
+            safe["notes"] = clean_text(safe["notes"], "Notes", 3000, multiline=True)
+        if "assessment_type" in safe:
+            safe["assessment_type"] = clean_text(safe["assessment_type"], "Assessment type", 80)
+        item = {**safe, **stage, "id": identifier(), "application_id": application_id, "assessment_version": version,
                 "recorded_by": user["id"], "created_at": utcnow()}
         db.technical_assessments.insert_one(item); audit(db, "technical_assessment_saved", user["id"], "application", application_id, {"assessment_id": item["id"], "version": version}); return clean(item)
 

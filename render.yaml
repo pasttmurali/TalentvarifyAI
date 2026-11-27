@@ -13,6 +13,8 @@ services:
         sync: false
       - key: MONGODB_DB
         value: talentverify
+      - key: ENVIRONMENT
+        value: production
       - key: FRONTEND_URL
         value: https://talentvarify-ai-theta.vercel.app
       - key: CORS_ORIGINS

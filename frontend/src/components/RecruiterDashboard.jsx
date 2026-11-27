@@ -5,6 +5,10 @@
 // =========================================================================================
 
 import React, { useEffect, useState } from 'react';
+import HiringPipeline from './HiringPipeline';
+import JobImage from './JobImage';
+import FairnessReport from './FairnessReport';
+import { fmt, revealOnOpen } from '../services/format';
 import {
   AlertCircle,
   AlertTriangle,
@@ -25,10 +29,12 @@ import {
   Github,
   GitPullRequest,
   History,
+  ImagePlus,
   Layers,
   Loader2,
   MapPin,
   Pencil,
+  Trash2,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -67,6 +73,7 @@ export default function RecruiterDashboard({
   applications: allApplications = [],
   onAddJob,
   onUpdateJob,
+  onDeleteJob,
   onUpdateApplicationStatus,
 }) {
   const emptyJob = {
@@ -77,6 +84,7 @@ export default function RecruiterDashboard({
     experience: 0,
     skills: '',
     description: '',
+    imageUrl: '',
     mustHaveSkills: '',
     requiredLanguages: '',
     requiredCertifications: '',
@@ -88,6 +96,10 @@ export default function RecruiterDashboard({
   const [scoreOrder, setScoreOrder] = useState('desc');
   const [editingJobId, setEditingJobId] = useState(null);
   const [selectedJobFilter, setSelectedJobFilter] = useState('all');
+  const [jobImageFile, setJobImageFile] = useState(null);
+  const [jobImagePreview, setJobImagePreview] = useState('');
+  const [jobSubmitting, setJobSubmitting] = useState(false);
+  const [jobFormError, setJobFormError] = useState('');
 
   // Modals state
   const [selectedSkillDrillDown, setSelectedSkillDrillDown] = useState(null);
@@ -103,6 +115,11 @@ export default function RecruiterDashboard({
   const [showAllCandidateSkillMatrix, setShowAllCandidateSkillMatrix] = useState(false);
   const [reEvaluating, setReEvaluating] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
+  const [pipelineJobId, setPipelineJobId] = useState(null); // job whose hiring pipeline board is open
+  const [jobToDelete, setJobToDelete] = useState(null); // job waiting for delete confirmation
+  const [deletingJob, setDeletingJob] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [showFairness, setShowFairness] = useState(false); // all-jobs fairness report
 
   const filteredApplications =
     selectedJobFilter === 'all'
@@ -126,10 +143,16 @@ export default function RecruiterDashboard({
     setShowForm(false);
     setEditingJobId(null);
     setForm(emptyJob);
+    setJobImageFile(null);
+    setJobImagePreview('');
+    setJobFormError('');
   };
   const openNewJob = () => {
     setEditingJobId(null);
     setForm(emptyJob);
+    setJobImageFile(null);
+    setJobImagePreview('');
+    setJobFormError('');
     setShowForm(true);
   };
   const openEditJob = (job) => {
@@ -142,28 +165,47 @@ export default function RecruiterDashboard({
       experience: Number(job.experience || 0),
       skills: job.skills,
       description: job.description,
+      imageUrl: job.imageUrl || '',
       mustHaveSkills: (job.must_have_requirements || []).filter((x) => x.type === 'skill').map((x) => x.requirement).join(', '),
       requiredLanguages: (job.must_have_requirements || []).filter((x) => x.type === 'language').map((x) => x.requirement).join(', '),
       requiredCertifications: (job.must_have_requirements || []).filter((x) => x.type === 'certification').map((x) => x.requirement).join(', '),
       scoring_weights: job.scoring_weights || DEFAULT_WEIGHTS,
     });
+    setJobImageFile(null);
+    setJobImagePreview(job.imageUrl || '');
+    setJobFormError('');
     setShowForm(true);
   };
   const weightTotal = Object.values(form.scoring_weights || {}).reduce(
     (sum, value) => sum + Number(value || 0),
     0
   );
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault();
+    setJobSubmitting(true);
+    setJobFormError('');
+    try {
+      let imageUrl = form.imageUrl || '';
+      if (jobImageFile) {
+        const upload = new FormData();
+        upload.append('file', jobImageFile);
+        const uploaded = await apiRequest(`/api/jobs/image?token=${encodeURIComponent(token)}`, { method: 'POST', body: upload });
+        imageUrl = uploaded.imageUrl;
+      }
     const requirements = [
       ...form.mustHaveSkills.split(',').filter((x) => x.trim()).map((requirement) => ({ requirement: requirement.trim(), type: 'skill', mandatory: true })),
       ...form.requiredLanguages.split(',').filter((x) => x.trim()).map((requirement) => ({ requirement: requirement.trim(), type: 'language', mandatory: true })),
       ...form.requiredCertifications.split(',').filter((x) => x.trim()).map((requirement) => ({ requirement: requirement.trim(), type: 'certification', mandatory: true })),
       ...(Number(form.experience) > 0 ? [{ requirement: `Minimum ${form.experience} years experience`, type: 'experience', minimum_years: Number(form.experience), mandatory: true }] : []),
     ];
-    const payload = { ...form, must_have_requirements: requirements };
-    editingJobId ? onUpdateJob(editingJobId, payload) : onAddJob(payload);
+    const payload = { ...form, imageUrl, must_have_requirements: requirements };
+    await (editingJobId ? onUpdateJob(editingJobId, payload) : onAddJob(payload));
     closeForm();
+    } catch (error) {
+      setJobFormError(error.message || 'Unable to publish this job.');
+    } finally {
+      setJobSubmitting(false);
+    }
   };
 
   // Load candidate snapshots & skill matrix when expanding an application
@@ -250,11 +292,66 @@ export default function RecruiterDashboard({
 
   return (
     <div className="space-y-6">
+      {pipelineJobId && <HiringPipeline jobId={pipelineJobId} onClose={() => setPipelineJobId(null)} />}
+      {actionMessage && (
+        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800" role="status">
+          <span>{actionMessage}</span>
+          <button type="button" onClick={() => setActionMessage('')} aria-label="Dismiss" className="rounded px-2 text-emerald-700 hover:bg-emerald-100">×</button>
+        </div>
+      )}
+      {jobToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-job-title" onClick={() => !deletingJob && setJobToDelete(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600"><Trash2 size={22} /></span>
+            <h3 id="delete-job-title" className="mt-4 text-lg font-bold text-slate-900">Delete "{jobToDelete.title}"?</h3>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              The job will be removed from the public job list.
+              {(() => {
+                const count = allApplications.filter((item) => item.jobId === jobToDelete.id).length;
+                return count ? <> <strong className="text-red-600">{count} application{count > 1 ? 's' : ''} for this job will also be permanently deleted.</strong></> : null;
+              })()}
+              {' '}This cannot be undone.
+            </p>
+            {deleteError && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{deleteError}</p>}
+            <div className="mt-6 flex justify-end gap-2">
+              <button type="button" disabled={deletingJob} onClick={() => setJobToDelete(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
+              <button
+                type="button"
+                disabled={deletingJob}
+                onClick={async () => {
+                  setDeletingJob(true); setDeleteError('');
+                  try {
+                    await onDeleteJob(jobToDelete.id);
+                    if (String(selectedJobFilter) === String(jobToDelete.id)) setSelectedJobFilter('all');
+                    setActionMessage(`"${jobToDelete.title}" was deleted.`);
+                    setJobToDelete(null);
+                  } catch (error) {
+                    setDeleteError(error.message || 'Could not delete this job.');
+                  } finally {
+                    setDeletingJob(false);
+                  }
+                }}
+                className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deletingJob ? 'Deleting...' : 'Delete job'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold text-slate-900">Recruiter Home</h2>
           <p className="mt-1 text-slate-500">Manage your job offers, review verified candidates, and inspect technical evidence.</p>
         </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+        <button
+          type="button"
+          onClick={() => setShowFairness(true)}
+          className="flex items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-5 py-2.5 font-semibold text-blue-700 hover:bg-blue-50"
+        >
+          Fairness report
+        </button>
         <button
           onClick={openNewJob}
           className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 font-semibold text-white hover:bg-blue-700"
@@ -262,7 +359,16 @@ export default function RecruiterDashboard({
           <Plus size={18} />
           Post New Job
         </button>
+        </div>
       </div>
+      {showFairness && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-label="Fairness report" onClick={() => setShowFairness(false)}>
+          <div className="relative my-6 w-full max-w-6xl rounded-2xl bg-slate-50 p-6 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <button type="button" onClick={() => setShowFairness(false)} className="absolute right-4 top-4 rounded-lg px-2 py-1 text-xl text-slate-500 hover:bg-slate-200" aria-label="Close">×</button>
+            <FairnessReport jobId="all" />
+          </div>
+        </div>
+      )}
 
       <section>
         <h3 className="mb-3 text-lg font-bold">
@@ -271,6 +377,7 @@ export default function RecruiterDashboard({
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {jobs.map((job) => (
             <article key={job.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <JobImage src={job.imageUrl} title={job.title} className="mb-4 h-36 w-full rounded-lg" />
               <div className="flex items-start justify-between gap-3">
                 <h4 className="font-bold">{job.title}</h4>
                 <div className="flex items-center gap-2">
@@ -281,6 +388,15 @@ export default function RecruiterDashboard({
                     aria-label={`Edit ${job.title}`}
                   >
                     <Pencil size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setDeleteError(''); setJobToDelete(job); }}
+                    className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                    aria-label={`Delete ${job.title}`}
+                    title="Delete job"
+                  >
+                    <Trash2 size={15} />
                   </button>
                 </div>
               </div>
@@ -297,6 +413,14 @@ export default function RecruiterDashboard({
                 <span>{Number(job.experience || 0)}+ years</span>
               </div>
               <p className="mt-3 text-xs leading-5 text-slate-500">{job.description}</p>
+              <button
+                type="button"
+                onClick={() => setPipelineJobId(job.id)}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-bold text-white"
+              >
+                Hiring pipeline
+                <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">{allApplications.filter((item) => item.jobId === job.id && !['Withdrawn', 'Application Withdrawn'].includes(item.status)).length}</span>
+              </button>
             </article>
           ))}
           {!jobs.length && (
@@ -360,7 +484,6 @@ export default function RecruiterDashboard({
               const analysis = application.analysis || {};
               const profile = application.candidateSnapshot || {};
               const expanded = expandedId === application.id;
-              const mismatch = Math.max(0, 100 - Number(application.score || 0));
               const githubEvidence = application.githubEvidence || profile.github;
               const hasGithub = Boolean(githubEvidence && githubEvidence.verification_status === 'verified');
 
@@ -393,9 +516,8 @@ export default function RecruiterDashboard({
                         </p>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid gap-2">
                       <Score label="AI match" value={application.score} good />
-                      <Score label="Mismatch" value={mismatch} />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold capitalize text-amber-700">
@@ -412,7 +534,7 @@ export default function RecruiterDashboard({
                   </div>
 
                   {expanded && (
-                    <div className="border-t bg-slate-50/70 p-5 space-y-6">
+                    <div ref={revealOnOpen} className="scroll-mt-24 border-t bg-slate-50/70 p-5 space-y-6">
                       {/* Candidate Details & Evaluation Info */}
                       <div className="grid gap-5 lg:grid-cols-3">
                         <DetailPanel title="Candidate details">
@@ -732,6 +854,21 @@ export default function RecruiterDashboard({
               />
             </div>
             <div className="mt-4">
+              <label className="text-sm font-semibold">Professional job image <span className="font-normal text-slate-400">(optional)</span></label>
+              <label className="mt-2 flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-sm font-semibold text-slate-600 transition hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700">
+                <ImagePlus size={20} /> {jobImagePreview ? 'Change image' : 'Upload JPG, PNG, or WebP'}
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  if (file.size > 4 * 1024 * 1024) { setJobFormError('Job image must be 4 MB or smaller.'); return; }
+                  setJobImageFile(file);
+                  setJobImagePreview(URL.createObjectURL(file));
+                  setJobFormError('');
+                }} />
+              </label>
+              {jobImagePreview && <div className="relative mt-3 overflow-hidden rounded-xl border border-slate-200"><img src={jobImagePreview} alt="Job preview" className="h-48 w-full object-cover"/><button type="button" onClick={() => { setJobImageFile(null); setJobImagePreview(''); setForm({ ...form, imageUrl: '' }); }} className="absolute right-2 top-2 rounded-lg bg-slate-950/80 px-3 py-1.5 text-xs font-bold text-white">Remove</button></div>}
+            </div>
+            <div className="mt-4">
               <Field
                 label="Required skills"
                 value={form.skills}
@@ -760,15 +897,16 @@ export default function RecruiterDashboard({
               weights={form.scoring_weights}
               setWeights={(scoring_weights) => setForm({ ...form, scoring_weights })}
             />
+            {jobFormError && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{jobFormError}</p>}
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" onClick={() => setShowForm(false)} className="rounded-lg border px-5 py-2.5 font-semibold">
                 Cancel
               </button>
               <button
-                disabled={weightTotal !== 100}
+                disabled={weightTotal !== 100 || jobSubmitting}
                 className="rounded-lg bg-blue-600 px-5 py-2.5 font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
               >
-                Publish Job
+                {jobSubmitting ? 'Publishing...' : editingJobId ? 'Save Changes' : 'Publish Job'}
               </button>
             </div>
           </form>
@@ -1113,7 +1251,7 @@ export default function RecruiterDashboard({
                       <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white">
                         v{ev.evaluation_version || 1}
                       </span>
-                      <span className="font-bold text-slate-900">Score: {ev.score}%</span>
+                      <span className="font-bold text-slate-900">Score: {fmt(ev.score)}%</span>
                     </div>
                     <span className="text-slate-500">
                       {ev.evaluated_at ? new Date(ev.evaluated_at).toLocaleString() : 'Initial submission'}
@@ -1375,7 +1513,7 @@ function RecruiterMarkingBreakdown({ application, analysis = {} }) {
         <p className="mt-1 text-xs text-slate-500">Saved marks, calculation, rationale, and evidence for each evaluated part.</p>
       </div>
       <span className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-extrabold text-white">
-        {application.overallScore ?? application.score ?? analysis.candidate_score ?? 0}/100 final
+        {fmt(application.overallScore ?? application.score ?? analysis.candidate_score ?? 0)}/100 final
       </span>
     </div>
     <div className="mt-4 grid items-start gap-3 md:grid-cols-2">
@@ -1409,7 +1547,7 @@ function RecruiterMarkingCard({ category, item = {}, evidenceConfidence }) {
       {expanded ? 'Hide marking steps' : 'View marking steps'}
     </button>
     {expanded && <div className="mt-3 space-y-2 rounded-lg border border-blue-100 bg-white p-3 text-xs leading-5 text-slate-700">
-      <p><strong>Calculation:</strong> {score} awarded / {maximum} maximum x 100 = <strong>{percentage}%</strong> category achievement.</p>
+      <p><strong>Calculation:</strong> {fmt(score)} awarded / {fmt(maximum)} maximum x 100 = <strong>{fmt(percentage)}%</strong> category achievement.</p>
       <p><strong>Final-score contribution:</strong> This category contributes {score} of its available {maximum} marks.</p>
       <p><strong>Assessment:</strong> {item.reason || 'No scoring rationale was recorded.'}</p>
       {evidenceConfidence != null && <p><strong>Evidence confidence:</strong> {evidenceConfidence}% (reported separately from marks).</p>}
@@ -1478,11 +1616,11 @@ function ScoreOverrides({ application, token }) {
           <p className="text-xs font-bold uppercase text-indigo-600">AI-Assisted Match Assessment</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <MetricCard label="Eligibility" value={`${assessment.eligibility?.summary?.met || 0}/${assessment.eligibility?.summary?.total || 0} met`} icon={<ShieldCheck size={18} />} />
-            <MetricCard label="Profile" value={`${assessment.profile?.score || 0}/${assessment.profile?.maximum || 70}`} icon={<User size={18} />} />
-            <MetricCard label="Technical" value={assessment.technical_assessment?.status === 'completed' ? `${assessment.technical_assessment.weighted_score}/${assessment.technical_assessment.max_score}` : 'Pending'} icon={<Code size={18} />} />
-            <MetricCard label="Interview" value={assessment.structured_interview?.status === 'completed' ? `${assessment.structured_interview.weighted_score}/${assessment.structured_interview.max_score}` : 'Pending'} icon={<Briefcase size={18} />} />
+            <MetricCard label="Profile" value={`${fmt(assessment.profile?.score || 0)}/${fmt(assessment.profile?.maximum || 70)}`} icon={<User size={18} />} />
+            <MetricCard label="Technical" value={assessment.technical_assessment?.status === 'completed' ? `${fmt(assessment.technical_assessment.weighted_score)}/${fmt(assessment.technical_assessment.max_score)}` : 'Pending'} icon={<Code size={18} />} />
+            <MetricCard label="Interview" value={assessment.structured_interview?.status === 'completed' ? `${fmt(assessment.structured_interview.weighted_score)}/${fmt(assessment.structured_interview.max_score)}` : 'Pending'} icon={<Briefcase size={18} />} />
           </div>
-          <p className="mt-3 text-sm font-bold text-slate-800">{assessment.match_assessment} {assessment.final_score != null ? `· ${assessment.final_score}/100` : '· profile stage only'}</p>
+          <p className="mt-3 text-sm font-bold text-slate-800">{assessment.match_assessment} {assessment.final_score != null ? `· ${fmt(assessment.final_score)}/100` : '· profile stage only'}</p>
           <p className="mt-1 text-xs text-slate-500">{assessment.disclaimer}</p>
         </div>
       )}
@@ -1497,7 +1635,7 @@ function ScoreOverrides({ application, token }) {
         </div>
         {assessment && (
           <span className="rounded-full bg-white px-3 py-1 text-sm font-extrabold text-amber-800">
-            Effective {assessment.pre_interview_score}/100
+            Effective {fmt(assessment.pre_interview_score)}/{fmt(assessment.profile?.maximum || 70)} ({fmt(assessment.profile?.normalized_percentage)}%)
           </span>
         )}
       </div>
@@ -1634,7 +1772,7 @@ function Score({ label, value, good = false }) {
     <div className={`rounded-lg p-3 ${good ? 'bg-green-50' : 'bg-red-50'}`}>
       <p className={`text-xs font-bold uppercase ${good ? 'text-green-700' : 'text-red-700'}`}>{label}</p>
       <p className={`mt-1 text-xl font-extrabold ${good ? 'text-green-700' : 'text-red-700'}`}>
-        {Number(value || 0)}%
+        {fmt(Number(value || 0))}%
       </p>
     </div>
   );
@@ -1705,5 +1843,5 @@ function recruiterReviewText(application) {
   const recommendation = score >= 85 ? 'Strong Match' : score >= 70 ? 'Good Match' : score >= 55 ? 'Moderate Match' : 'Weak Match';
   const matched = application.analysis?.matched_skills?.join(', ') || 'no verified required skills';
   const missing = application.analysis?.missing_skills?.join(', ') || 'no major skill gaps';
-  return `AI-assisted match assessment: ${recommendation}. The candidate has a ${score}% evidence-based fit for this job. Verified strengths: ${matched}. Evidence gaps: ${missing}. Validate these areas in a structured interview or practical assessment; a human makes the final hiring decision.`;
+  return `AI-assisted match assessment: ${recommendation}. The candidate has a ${fmt(score)}% evidence-based fit for this job. Verified strengths: ${matched}. Evidence gaps: ${missing}. Validate these areas in a structured interview or practical assessment; a human makes the final hiring decision.`;
 }

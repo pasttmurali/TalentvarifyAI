@@ -27,7 +27,7 @@ async function checkBackendHealth() {
     }
     if (response.ok) {
       const health = await response.json();
-      if (health.status === 'ok' && health.database === 'connected') {
+      if (health.status === 'ok' && ['connected', 'initialized'].includes(health.database)) {
         const expectedDir = path.resolve(root, 'backend').toLowerCase();
         const runningDir = health.app_dir ? path.resolve(health.app_dir).toLowerCase() : '';
         if (!runningDir || runningDir === expectedDir) return { running: true };
@@ -77,7 +77,7 @@ async function waitForBackend() {
       }
       if (response.ok) {
         const health = await response.json();
-        if (health.status === 'ok' && health.database === 'connected') {
+        if (health.status === 'ok' && ['connected', 'initialized'].includes(health.database)) {
           const expectedDir = path.resolve(root, 'backend').toLowerCase();
           const runningDir = health.app_dir ? path.resolve(health.app_dir).toLowerCase() : '';
           if (!runningDir || runningDir === expectedDir) return true;

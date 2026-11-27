@@ -28,7 +28,13 @@ class CrossFieldEvaluationTests(unittest.TestCase):
 
         result = deterministic_evaluation(job, candidate)
 
-        self.assertEqual(30, result["score_breakdown"]["technical_skills"]["score"])
+        # Evidence-weighted credit (unified-weighted-v2): for a non-GitHub role, skills shown in
+        # projects/work get full credit and skills only listed on the profile get 60 %.
+        # Onboarding is shown in a project (1.0); the other three are profile-only claims (0.6 each).
+        by_skill = {item["skill"]: item for item in result["skill_analysis"]}
+        self.assertEqual("MEDIUM", by_skill["Onboarding"]["evidence_strength"])
+        self.assertEqual("LOW", by_skill["Talent Acquisition"]["evidence_strength"])
+        self.assertEqual(round((1.0 + 0.6 + 0.6 + 0.6) / 4 * 30, 1), result["score_breakdown"]["technical_skills"]["score"])
         self.assertEqual(10, result["score_breakdown"]["github_evidence"]["score"])
         self.assertEqual([], result["verification_gaps"])
         self.assertIn("not applicable", result["score_breakdown"]["github_evidence"]["reason"].lower())
@@ -68,9 +74,11 @@ class StandardizedEvaluationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(0, model_calls)
         self.assertEqual(first, second)
-        self.assertEqual(first["candidate_score"], sum(
+        # Category scores are rounded to 0.1, so compare to one decimal place (float sums
+        # such as 36.800000000000004 must equal the stored 36.8).
+        self.assertAlmostEqual(first["candidate_score"], sum(
             item["score"] for item in first["score_breakdown"].values()
-        ))
+        ), places=1)
         self.assertEqual(SCORING_RULES_VERSION, first_provider)
         self.assertEqual(first_provider, second_provider)
 

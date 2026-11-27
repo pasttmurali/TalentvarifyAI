@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Form, File, UploadFile, HTTPException, status
+from fastapi import FastAPI, Form, File, UploadFile, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
@@ -7,13 +7,18 @@ import os
 import certifi
 import hashlib
 import secrets
+import smtplib
 import uuid
+from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 from datetime import datetime, timedelta, timezone
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from bson import ObjectId
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 
 os.environ.setdefault("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", certifi.where())
 
@@ -21,8 +26,10 @@ import json
 import io
 import asyncio
 import re
+import dns.resolver
 from dotenv import load_dotenv
 from database import connect_database, db
+from validation import clean_choice, clean_list, clean_number, clean_phone, clean_text, clean_url, looks_like_spam, verify_image_bytes
 from cv_document import extract_cv_content, find_github_profile_url, find_linkedin_profile_url, infer_cv_sections_from_text
 from cv_normalization import (
     EXTRACTION_SCHEMA_JSON,
@@ -54,7 +61,7 @@ from services.github_service import GithubService
 from services.scoring_service import ScoringService
 from services.cv_analysis_service import CvAnalysisService
 from services.job_match_service import JobMatchService
-from services.enterprise_job_evaluation_service import SCORING_RULES_VERSION, evaluate as evaluate_enterprise_job, enterprise_scores
+from services.enterprise_job_evaluation_service import SCORING_RULES_VERSION, evaluate as evaluate_enterprise_job, enterprise_scores, evidence_lists
 from services.candidate_service import CandidateService
 
 # ==============================================================================
@@ -92,7 +99,26 @@ candidate_service = CandidateService(candidate_repo, analysis_repo, github_repo)
 # STEP 4: Create FastAPI Application & Static File Directory
 # WHY THIS STEP: 'app' is the central ASGI application instance handling incoming HTTP requests.
 # ==============================================================================
-app = FastAPI(title="TalentVerifyAI API", version="1.0.0")
+# In production the interactive API docs are switched off (set ENVIRONMENT=production).
+IS_PRODUCTION = os.getenv("ENVIRONMENT", "").strip().lower() == "production"
+app = FastAPI(title="TalentVerifyAI API", version="1.0.0",
+              docs_url=None if IS_PRODUCTION else "/docs", redoc_url=None if IS_PRODUCTION else "/redoc",
+              openapi_url=None if IS_PRODUCTION else "/openapi.json")
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """Standard security headers on every API response."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if IS_PRODUCTION:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 # Mount '/uploads' to serve uploaded files (e.g. candidate profile pictures)
 UPLOADS_DIR = Path(__file__).resolve().parent / "uploads"
@@ -108,6 +134,32 @@ cors_origins = [origin.strip() for origin in os.getenv(
 ).split(",") if origin.strip()]
 
 from fastapi.middleware.gzip import GZipMiddleware
+
+# ---------------------------------------------------------------------------------------
+# AUTH HEADER SUPPORT
+# The frontend now sends "Authorization: Bearer <token>" instead of ?token=... in URLs
+# (URLs leak into logs/history). Existing routes read a `token` query parameter, so this
+# middleware copies the header value into a private copy of the request's query string.
+# ---------------------------------------------------------------------------------------
+from urllib.parse import parse_qsl as _parse_qsl, urlencode as _urlencode
+
+
+class BearerTokenMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
+            if auth[:7].lower() == "bearer " and auth[7:].strip():
+                params = [(k, v) for k, v in _parse_qsl(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True) if k != "token"]
+                params.append(("token", auth[7:].strip()))
+                scope = dict(scope)
+                scope["query_string"] = _urlencode(params).encode("latin-1")
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(BearerTokenMiddleware)
 
 # WHY THIS STEP: CORSMiddleware allows browsers to make cross-origin requests safely
 app.add_middleware(
@@ -182,11 +234,18 @@ def ensure_database():
 
         db.users.create_index("email", unique=True)
         db.sessions.create_index("token", unique=True)
+        db.sessions.create_index("expiresAt", expireAfterSeconds=0)  # MongoDB removes expired sessions
+        db.rate_limits.create_index("expiresAt", expireAfterSeconds=0)
+        db.notifications.create_index([("user_id", 1), ("created_at", -1)])
+        db.interview_schedules.create_index("application_id")
+        db.assessment_attempts.create_index("application_id")
         db.applications.create_index([("userId", 1), ("jobId", 1)], unique=True)
         db.jobs.create_index("recruiterId")
         db.candidates.create_index("user_id", unique=True)
         db.candidates.create_index("id", unique=True)
         db.linkedin_oauth_states.create_index("created_at", expireAfterSeconds=600)
+        db.email_otp_challenges.create_index("expiresAt", expireAfterSeconds=0)
+        db.email_otp_challenges.create_index([("email", 1), ("purpose", 1), ("createdAt", -1)])
         db.recruiters.create_index("user_id", unique=True)
         db.recruiters.create_index("id", unique=True)
         db.candidate_skills.create_index([("candidate_id", 1), ("normalized_skill", 1), ("source", 1)], unique=True)
@@ -204,14 +263,23 @@ def ensure_database():
         db.final_decisions.create_index("application_id")
         db.score_overrides.create_index([("application_id", 1), ("category", 1)])
         db.audit_logs.create_index([("entity_type", 1), ("entity_id", 1), ("created_at", -1)])
-        for account in (DEMO_RECRUITER, DEMO_CANDIDATE):
-            db.users.update_one(
-                {"id": account["id"]},
-                {"$setOnInsert": {**account, "passwordHash": hash_password("abcd123@")}},
-                upsert=True,
-            )
-        for job in INITIAL_JOBS:
-            db.jobs.update_one({"id": job["id"]}, {"$setOnInsert": job}, upsert=True)
+        # Demo identities must never appear in a real user database unless a developer
+        # deliberately opts in. Keeping this disabled by default also ensures a cleared
+        # database stays empty after the next API request or backend restart.
+        if os.getenv("SEED_DEMO_DATA", "false").strip().lower() == "true":
+            for account in (DEMO_RECRUITER, DEMO_CANDIDATE):
+                db.users.update_one(
+                    {"id": account["id"]},
+                    {"$setOnInsert": {
+                        **account,
+                        "emailVerified": True,
+                        "authProvider": "demo",
+                        "passwordHash": hash_password("abcd123@"),
+                    }},
+                    upsert=True,
+                )
+            for job in INITIAL_JOBS:
+                db.jobs.update_one({"id": job["id"]}, {"$setOnInsert": job}, upsert=True)
     except PyMongoError as exc:
         raise HTTPException(status_code=503, detail="MongoDB is unavailable. Start MongoDB or check MONGODB_URI.") from exc
 
@@ -230,16 +298,106 @@ def health():
     }
 
 
+SESSION_TTL_DAYS = max(1, int(os.getenv("SESSION_TTL_DAYS", "7") or 7))
+
+
+def new_session(user_id):
+    """Create a login session that expires after SESSION_TTL_DAYS."""
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    db.sessions.insert_one({"token": token, "userId": user_id, "createdAt": now, "expiresAt": now + timedelta(days=SESSION_TTL_DAYS)})
+    return token
+
+
+def _as_utc(value):
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
 def require_session(token):
     ensure_database()
+    if not token:
+        raise HTTPException(status_code=401, detail="Please sign in again.")
     session = db.sessions.find_one({"token": token})
     if not session:
         raise HTTPException(status_code=401, detail="Please sign in again.")
+    # Sessions expire: new ones carry expiresAt, older ones fall back to createdAt + TTL
+    expires_at = _as_utc(session.get("expiresAt")) or ((_as_utc(session.get("createdAt")) or datetime.now(timezone.utc)) + timedelta(days=SESSION_TTL_DAYS))
+    if expires_at <= datetime.now(timezone.utc):
+        db.sessions.delete_one({"token": token})
+        raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
     user_id = session.get("userId") or session.get("user_id")
     user = db.users.find_one({"id": user_id}) if user_id else None
     if not user:
         raise HTTPException(status_code=401, detail="Session user no longer exists.")
+    require_verified_account(user)
     return public_document(user)
+
+
+
+def require_candidate_access(user, candidate_id):
+    """Candidates may only see themselves; recruiters only candidates who applied to their jobs."""
+    if user.get("role") == "candidate":
+        if candidate_id not in {user.get("id"), "me"}:
+            raise HTTPException(status_code=403, detail="Not allowed.")
+        return
+    if user.get("role") == "recruiter":
+        job_ids = [job["id"] for job in db.jobs.find({"recruiterId": user["id"]}, {"id": 1})]
+        if job_ids and db.applications.find_one({"userId": candidate_id, "jobId": {"$in": job_ids}}, {"_id": 1}):
+            return
+    raise HTTPException(status_code=403, detail="Candidate is not linked to your jobs.")
+
+
+JOB_TYPES = ("Full-time", "Part-time", "Contract", "Internship")
+
+
+def clean_job_fields(data, user):
+    """Whitelisted, cleaned job fields. Anything else the client sends is ignored."""
+    image = clean_text(data.get("imageUrl"), "Image", 500)
+    if image and not (image.startswith("/uploads/") or re.match(r"^https://", image)):
+        raise HTTPException(status_code=422, detail="Image: must be an uploaded image or an https:// link.")
+    skills = clean_list(data.get("skills"), "Skills", max_items=40, max_item_len=50)
+    if not skills:
+        raise HTTPException(status_code=422, detail="Skills: add at least one required skill.")
+    return {
+        "title": clean_text(data.get("title"), "Job title", 120, min_len=3, required=True),
+        "company": clean_text(data.get("company") or user.get("company") or "Company", "Company", 120, required=True),
+        "location": clean_text(data.get("location"), "Location", 120, min_len=2, required=True),
+        "type": clean_choice(data.get("type"), "Job type", JOB_TYPES, default="Full-time"),
+        "experience": clean_number(data.get("experience"), "Experience", minimum=0, maximum=50),
+        "skills": ", ".join(skills),
+        "description": clean_text(data.get("description"), "Description", 5000, multiline=True),
+        "imageUrl": image,
+    }
+
+
+def clean_profile_changes(changes):
+    """Clean every profile field that is being changed (length, HTML, spam, duplicates, formats)."""
+    text_limits = {"name": (100, 2), "location": (120, 0), "headline": (150, 0), "company": (120, 0),
+                   "noticePeriod": (60, 0), "availability": (60, 0), "workPreference": (60, 0), "cvFileName": (200, 0)}
+    cleaned = dict(changes)
+    for key, (limit, minimum) in text_limits.items():
+        if key in cleaned:
+            cleaned[key] = clean_text(cleaned[key], key, limit, min_len=minimum, required=(key == "name"))
+    if "bio" in cleaned:
+        cleaned["bio"] = clean_text(cleaned["bio"], "About me", 2000, multiline=True)
+    if "phone" in cleaned:
+        cleaned["phone"] = clean_phone(cleaned["phone"])
+    if "experience" in cleaned:
+        cleaned["experience"] = clean_number(cleaned["experience"], "Experience", minimum=0, maximum=60)
+    for key, label in (("technicalSkills", "Technical skills"), ("softSkills", "Soft skills"), ("skills", "Skills"), ("preferredRoles", "Preferred roles")):
+        if key in cleaned:
+            cleaned[key] = ", ".join(clean_list(cleaned[key], label, max_items=80, max_item_len=60))
+    for key in ("linkedinUrl", "githubUrl"):
+        if key in cleaned and cleaned[key]:
+            value = clean_text(cleaned[key], key, 300)
+            if not re.match(r"^(https?://)?([\w-]+\.)?(linkedin|github)\.com/", value, re.IGNORECASE):
+                raise HTTPException(status_code=422, detail=f"{key}: must be a linkedin.com or github.com link.")
+            cleaned[key] = value
+    if "photoVisibleToRecruiters" in cleaned:
+        cleaned["photoVisibleToRecruiters"] = cleaned["photoVisibleToRecruiters"] is True
+    return cleaned
 
 
 class AuthRequest(BaseModel):
@@ -252,35 +410,263 @@ class AuthRequest(BaseModel):
     location: str = ""
 
 
+class OtpRequest(BaseModel):
+    email: str
+    purpose: str = "login"
+
+
+class OtpVerifyRequest(BaseModel):
+    email: str
+    code: str
+    purpose: str = "login"
+    role: str = "candidate"
+    name: str = ""
+    company: str = ""
+    location: str = ""
+    new_password: str = ""
+
+
+class GoogleAuthRequest(BaseModel):
+    credential: str
+    role: str = ""
+    company: str = ""
+    location: str = ""
+
+
 class DocumentPayload(BaseModel):
     data: dict
 
 
 @app.post("/api/auth")
-def authenticate(payload: AuthRequest):
+def authenticate(payload: AuthRequest, request: Request):
     ensure_database()
+    # Brute-force protection: per IP and per email
+    enforce_rate_limit("login-ip", client_ip(request), limit=20, window_seconds=300)
+    enforce_rate_limit("login-email", payload.email.strip().lower()[:200], limit=8, window_seconds=300)
     email = payload.email.strip().lower()
     if "@" not in email or "." not in email.rsplit("@", 1)[-1]:
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
     if len(payload.password) < 6:
         raise HTTPException(status_code=400, detail="Password must contain at least 6 characters.")
     if payload.mode == "register":
-        if payload.role not in {"candidate", "recruiter"}:
-            raise HTTPException(status_code=400, detail="Invalid account type.")
-        account = {"id": str(uuid.uuid4()), "role": payload.role, "name": payload.name.strip(), "email": email, "passwordHash": hash_password(payload.password)}
+        raise HTTPException(status_code=400, detail="Create new accounts with an email verification code or Google sign-in.")
+    else:
+        account = db.users.find_one({"email": email})
+        if not account or not verify_password(payload.password, account.get("passwordHash")):
+            raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+        require_verified_account(account)
+    token = new_session(account["id"])
+    return {"token": token, "user": public_document(account)}
+
+
+def normalized_email(value: str) -> str:
+    email = str(value or "").strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    return email
+
+
+def require_verified_account(account):
+    """Reject every authentication path for accounts without verified email ownership."""
+    if not account or account.get("emailVerified") is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="This email address is not verified. Create a verified account before signing in.",
+        )
+    return account
+
+
+def ensure_deliverable_email_domain(email: str):
+    """Reject made-up domains before attempting to send an ownership OTP."""
+    domain = email.rsplit("@", 1)[-1]
+    try:
+        answers = dns.resolver.resolve(domain, "MX", lifetime=4)
+        if not list(answers):
+            raise dns.resolver.NoAnswer
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers, dns.exception.Timeout) as exc:
+        raise HTTPException(status_code=400, detail="Enter a real email address that can receive verification messages.") from exc
+
+
+def create_session(account):
+    require_verified_account(account)
+    token = new_session(account["id"])
+    return {"token": token, "user": public_document(account)}
+
+
+def deliver_otp(email: str, code: str):
+    host = os.getenv("SMTP_HOST", "").strip()
+    username = os.getenv("SMTP_USERNAME", "").strip()
+    password = os.getenv("SMTP_PASSWORD", "")
+    sender = os.getenv("SMTP_FROM", username or "no-reply@talentverify.local").strip()
+    if not host:
+        if os.getenv("AUTH_DEV_OTP", "false").lower() == "true":
+            return False
+        raise HTTPException(status_code=503, detail="Email delivery is not configured. Add SMTP settings to backend/.env.")
+    message = EmailMessage()
+    message["Subject"] = "Your TalentVerifyAI sign-in code"
+    message["From"] = sender
+    message["To"] = email
+    message.set_content(f"Your TalentVerifyAI verification code is {code}. It expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.")
+    port = int(os.getenv("SMTP_PORT", "587"))
+    try:
+        if os.getenv("SMTP_USE_SSL", "false").lower() == "true":
+            server = smtplib.SMTP_SSL(host, port, timeout=15)
+        else:
+            server = smtplib.SMTP(host, port, timeout=15)
+            server.ehlo()
+            if os.getenv("SMTP_STARTTLS", "true").lower() == "true":
+                server.starttls()
+                server.ehlo()
+        with server:
+            if username:
+                server.login(username, password)
+            server.send_message(message)
+    except (OSError, smtplib.SMTPException) as exc:
+        raise HTTPException(status_code=503, detail="We could not send the verification email. Please try again.") from exc
+    return True
+
+
+@app.get("/api/auth/config")
+def auth_config():
+    return {"googleClientId": os.getenv("GOOGLE_CLIENT_ID", "").strip()}
+
+
+@app.post("/api/auth/otp/request")
+def request_email_otp(payload: OtpRequest, request: Request):
+    ensure_database()
+    enforce_rate_limit("otp-request-ip", client_ip(request), limit=10, window_seconds=600)
+    enforce_rate_limit("otp-request-email", payload.email.strip().lower()[:200], limit=5, window_seconds=600)
+    email = normalized_email(payload.email)
+    ensure_deliverable_email_domain(email)
+    purpose = payload.purpose.strip().lower()
+    if purpose not in {"login", "register", "reset"}:
+        raise HTTPException(status_code=400, detail="Invalid verification purpose.")
+    account = db.users.find_one({"email": email})
+    if purpose in {"login", "reset"} and not account:
+        raise HTTPException(status_code=404, detail="No account exists with this email.")
+    if purpose in {"login", "reset"}:
+        require_verified_account(account)
+    if purpose == "register" and account:
+        raise HTTPException(status_code=409, detail="An account already exists with this email. Sign in instead.")
+    recent = db.email_otp_challenges.find_one({"email": email, "purpose": purpose, "createdAt": {"$gt": datetime.now(timezone.utc) - timedelta(seconds=45)}})
+    if recent:
+        raise HTTPException(status_code=429, detail="Please wait before requesting another code.")
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    now = datetime.now(timezone.utc)
+    challenge = {
+        "email": email, "purpose": purpose, "codeHash": hash_password(code),
+        "createdAt": now, "expiresAt": now + timedelta(minutes=10), "attempts": 0,
+    }
+    inserted = db.email_otp_challenges.insert_one(challenge)
+    try:
+        delivered = deliver_otp(email, code)
+    except HTTPException:
+        db.email_otp_challenges.delete_one({"_id": inserted.inserted_id})
+        raise
+    response = {"message": "A 6-digit verification code was sent to your email.", "expiresIn": 600}
+    if not delivered:
+        response.update({"message": "Development mode: use the verification code shown below.", "developmentCode": code})
+    return response
+
+
+@app.post("/api/auth/otp/verify")
+def verify_email_otp(payload: OtpVerifyRequest, request: Request):
+    ensure_database()
+    enforce_rate_limit("otp-verify-ip", client_ip(request), limit=20, window_seconds=600)
+    enforce_rate_limit("otp-verify-email", payload.email.strip().lower()[:200], limit=10, window_seconds=600)
+    email = normalized_email(payload.email)
+    purpose = payload.purpose.strip().lower()
+    now = datetime.now(timezone.utc)
+    challenge = db.email_otp_challenges.find_one({"email": email, "purpose": purpose, "expiresAt": {"$gt": now}}, sort=[("createdAt", -1)])
+    if not challenge:
+        raise HTTPException(status_code=400, detail="This code is invalid or has expired. Request a new code.")
+    if challenge.get("attempts", 0) >= 5:
+        raise HTTPException(status_code=429, detail="Too many incorrect attempts. Request a new code.")
+    if not verify_password(payload.code.strip(), challenge.get("codeHash")):
+        db.email_otp_challenges.update_one({"_id": challenge["_id"]}, {"$inc": {"attempts": 1}})
+        raise HTTPException(status_code=400, detail="The verification code is incorrect.")
+    if purpose == "reset" and len(payload.new_password) < 8:
+        raise HTTPException(status_code=400, detail="New password must contain at least 8 characters.")
+    db.email_otp_challenges.delete_many({"email": email, "purpose": purpose})
+    account = db.users.find_one({"email": email})
+    if purpose == "register":
+        if account:
+            raise HTTPException(status_code=409, detail="An account already exists with this email.")
+        if payload.role not in {"candidate", "recruiter"} or not payload.name.strip():
+            raise HTTPException(status_code=400, detail="Name and account type are required.")
+        if payload.role == "recruiter" and (not payload.company.strip() or not payload.location.strip()):
+            raise HTTPException(status_code=400, detail="Company name and location are required for recruiters.")
+        account = {"id": str(uuid.uuid4()), "role": payload.role, "name": payload.name.strip(), "email": email, "emailVerified": True, "authProvider": "email_otp"}
         if payload.role == "recruiter":
             account.update({"company": payload.company.strip(), "location": payload.location.strip()})
         try:
             db.users.insert_one(account)
         except DuplicateKeyError as exc:
             raise HTTPException(status_code=409, detail="An account already exists with this email.") from exc
+    elif purpose == "reset":
+        if not account:
+            raise HTTPException(status_code=404, detail="No account exists with this email.")
+        db.users.update_one({"id": account["id"]}, {"$set": {
+            "passwordHash": hash_password(payload.new_password), "emailVerified": True,
+        }})
+        db.sessions.delete_many({"userId": account["id"]})
+        account["emailVerified"] = True
+    elif not account:
+        raise HTTPException(status_code=404, detail="No account exists with this email.")
     else:
-        account = db.users.find_one({"email": email})
-        if not account or not verify_password(payload.password, account.get("passwordHash")):
-            raise HTTPException(status_code=401, detail="Email or password is incorrect.")
-    token = secrets.token_urlsafe(32)
-    db.sessions.insert_one({"token": token, "userId": account["id"], "createdAt": datetime.now(timezone.utc)})
-    return {"token": token, "user": public_document(account)}
+        require_verified_account(account)
+    return create_session(account)
+
+
+@app.post("/api/auth/google")
+def google_auth(payload: GoogleAuthRequest, request: Request):
+    ensure_database()
+    enforce_rate_limit("google-ip", client_ip(request), limit=30, window_seconds=300)
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    if not client_id:
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured.")
+    try:
+        claims = google_id_token.verify_oauth2_token(payload.credential, google_requests.Request(), client_id)
+    except (ValueError, GoogleAuthError) as exc:
+        raise HTTPException(status_code=401, detail="Google could not verify this sign-in.") from exc
+    if not claims.get("email_verified"):
+        raise HTTPException(status_code=401, detail="Your Google email address is not verified.")
+    email = normalized_email(claims.get("email", ""))
+    account = db.users.find_one({"email": email})
+    if not account:
+        if payload.role not in {"candidate", "recruiter"}:
+            raise HTTPException(
+                status_code=409,
+                detail="Choose Candidate or Recruiter before creating your Google account.",
+            )
+        role = payload.role
+        if role == "recruiter" and (not payload.company.strip() or not payload.location.strip()):
+            raise HTTPException(
+                status_code=400,
+                detail="Company name and location are required for recruiter accounts.",
+            )
+        account = {
+            "id": str(uuid.uuid4()), "role": role, "name": claims.get("name") or email.split("@", 1)[0],
+            "email": email, "emailVerified": True, "authProvider": "google", "googleSubject": claims.get("sub"),
+            "profilePhotoUrl": claims.get("picture"),
+        }
+        if role == "recruiter":
+            account.update({"company": payload.company.strip(), "location": payload.location.strip()})
+        try:
+            db.users.insert_one(account)
+        except DuplicateKeyError:
+            account = db.users.find_one({"email": email})
+    else:
+        existing_role = account.get("role")
+        if payload.role in {"candidate", "recruiter"} and existing_role != payload.role:
+            role_label = "Candidate" if existing_role == "candidate" else "Recruiter"
+            raise HTTPException(
+                status_code=409,
+                detail=f"This Google email is already registered as {role_label}. Choose {role_label} to sign in, or use another Google account.",
+            )
+        db.users.update_one({"id": account["id"]}, {"$set": {"emailVerified": True, "googleSubject": claims.get("sub")}})
+        account.update({"emailVerified": True, "googleSubject": claims.get("sub")})
+    return create_session(account)
 
 
 @app.get("/api/app-data")
@@ -311,6 +697,7 @@ def update_profile(payload: DocumentPayload, token: str):
     user = require_session(token)
     allowed = {"name", "phone", "location", "headline", "company", "bio", "skills", "technicalSkills", "softSkills", "experience", "cvFileName", "cvImportedAt", "linkedinUrl", "githubUrl", "portfolioUrl", "noticePeriod", "availability", "preferredRoles", "workPreference", "photoVisibleToRecruiters"}
     changes = {key: value for key, value in payload.data.items() if key in allowed}
+    changes = clean_profile_changes(changes)
     if "portfolioUrl" in changes and changes["portfolioUrl"]:
         validated_portfolio = safe_portfolio_url(changes["portfolioUrl"])
         if not validated_portfolio:
@@ -354,6 +741,7 @@ async def upload_profile_photo(file: UploadFile = File(...), token: str = ""):
     content = await file.read(2 * 1024 * 1024 + 1)
     if not content or len(content) > 2 * 1024 * 1024:
         raise HTTPException(status_code=422, detail="Profile photo must be 2 MB or smaller.")
+    verify_image_bytes(content, file.content_type)
     filename = f"profile-{user['id']}-{uuid.uuid4().hex}{extension}"
     path = UPLOADS_DIR / filename
     path.write_bytes(content)
@@ -468,7 +856,9 @@ async def save_verified_github(candidate_id: str, value: str, job: dict = None):
         "repositories": len(raw_evidence.get("repositories", [])),
         "detected_skills": len(raw_evidence.get("detected_skills", [])),
     })
-    return snapshot_doc
+    # Return the same shape the profile page reads (it shows evidence only when status is "verified")
+    return {**snapshot_doc, "verification_status": "verified", "latest_refresh_failed": False,
+            "last_verified_at": raw_evidence["verified_at"], "latest_snapshot_id": snapshot_id}
 
 
 def apply_verified_github_score(scores, weights, github_snapshot, job):
@@ -635,8 +1025,127 @@ def list_jobs(token: str):
 @app.get("/api/public/jobs")
 def list_public_jobs():
     ensure_database()
-    fields = {"_id": 0, "id": 1, "title": 1, "company": 1, "location": 1, "type": 1, "experience": 1, "skills": 1, "description": 1, "createdAt": 1}
+    fields = {"_id": 0, "id": 1, "title": 1, "company": 1, "location": 1, "type": 1, "experience": 1, "skills": 1, "description": 1, "imageUrl": 1, "createdAt": 1}
     return list(db.jobs.find({}, fields).sort("createdAt", -1))
+
+
+
+def client_ip(request):
+    """Best-effort client IP (honours the first X-Forwarded-For hop set by Render/Vercel proxies)."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return (forwarded.split(",")[0].strip() if forwarded else "") or (request.client.host if request.client else "unknown")
+
+
+def enforce_rate_limit(bucket, key, limit, window_seconds):
+    """Fixed-window rate limit stored in MongoDB, so it survives restarts and works across instances."""
+    now = datetime.now(timezone.utc)
+    window = int(now.timestamp()) // window_seconds
+    doc_id = f"{bucket}:{key}:{window}"
+    try:
+        record = db.rate_limits.find_one_and_update(
+            {"_id": doc_id},
+            {"$inc": {"count": 1}, "$setOnInsert": {"expiresAt": now + timedelta(seconds=window_seconds * 2)}},
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+    except PyMongoError:
+        return  # never block users because the limiter itself failed
+    if record and record.get("count", 0) > limit:
+        raise HTTPException(status_code=429, detail="Too many requests. Please wait a moment and try again.")
+
+
+class ChatRequest(BaseModel):
+    messages: list = []
+    token: str = ""
+
+
+
+
+@app.post("/api/chat")
+def chat_with_assistant(payload: ChatRequest, request: Request):
+    """TalentBot: website help + career guidance. Works for visitors and signed-in users."""
+    import chat_assistant
+    # Light per-IP rate limit: 20 messages per minute
+    ensure_database()
+    enforce_rate_limit("chat", client_ip(request), limit=20, window_seconds=60)
+    user = None
+    if payload.token:
+        try:
+            user = require_session(payload.token)
+        except HTTPException:
+            user = None
+    fields = {"_id": 0, "title": 1, "company": 1, "location": 1, "type": 1, "experience": 1, "skills": 1}
+    jobs = list(db.jobs.find({}, fields).sort("createdAt", -1).limit(40))
+    messages = [m for m in payload.messages if isinstance(m, dict)][-12:]
+    if messages and messages[-1].get("role") != "assistant":
+        messages[-1] = {**messages[-1], "content": clean_text(messages[-1].get("content"), "Message", 1500, required=True)}
+    try:
+        return chat_assistant.answer(messages, user=user, jobs=jobs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+class FeedbackRequest(BaseModel):
+    rating: int
+    role: str = "Candidate"
+    name: str = ""
+    email: str = ""
+    message: str
+
+
+@app.post("/api/public/feedback", status_code=status.HTTP_201_CREATED)
+def submit_feedback(payload: FeedbackRequest, request: Request):
+    """Store website feedback from the public landing page in the `feedback` collection."""
+    ensure_database()
+    enforce_rate_limit("feedback", client_ip(request), limit=5, window_seconds=600)
+    message = clean_text(payload.message, "Feedback", 1000, min_len=5, multiline=True, required=True)
+    payload.name = clean_text(payload.name, "Name", 120)
+    recent_same = db.feedback.find_one({"message": message, "createdAt": {"$gt": datetime.now(timezone.utc) - timedelta(days=1)}}, {"_id": 1})
+    if recent_same:
+        raise HTTPException(status_code=409, detail="This feedback was already received. Thank you!")
+    if not 1 <= payload.rating <= 5:
+        raise HTTPException(status_code=400, detail="Rating must be between 1 and 5.")
+    if len(message) < 5:
+        raise HTTPException(status_code=400, detail="Please write a short message.")
+    if len(message) > 1000:
+        raise HTTPException(status_code=400, detail="Feedback must be 1000 characters or fewer.")
+    role = payload.role.strip().capitalize()
+    if role not in {"Candidate", "Recruiter"}:
+        role = "Other"
+    email = payload.email.strip()[:200]
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    document = {
+        "id": str(uuid.uuid4()),
+        "rating": payload.rating,
+        "role": role,
+        "name": payload.name.strip()[:120] or "Anonymous",
+        "email": email,
+        "message": message,
+        "status": "new",
+        "createdAt": datetime.now(timezone.utc),
+    }
+    try:
+        db.feedback.insert_one(document)
+    except PyMongoError:
+        raise HTTPException(status_code=503, detail="Could not save feedback right now. Please try again.")
+    return {"id": document["id"], "message": "Thank you! Your feedback has been saved."}
+
+
+@app.get("/api/feedback")
+def list_feedback(key: str = ""):
+    """List stored feedback. Protected by the FEEDBACK_ADMIN_KEY environment variable."""
+    admin_key = os.getenv("FEEDBACK_ADMIN_KEY", "")
+    if not admin_key or not secrets.compare_digest(key, admin_key):
+        raise HTTPException(status_code=403, detail="Not allowed.")
+    ensure_database()
+    items = list(db.feedback.find({}, {"_id": 0}).sort("createdAt", -1).limit(500))
+    ratings = [item.get("rating", 0) for item in items]
+    return {
+        "count": len(items),
+        "averageRating": round(sum(ratings) / len(ratings), 2) if ratings else 0,
+        "items": public_document(items),
+    }
 
 
 @app.get("/api/jobs/{job_id}")
@@ -663,20 +1172,52 @@ def create_job(payload: DocumentPayload, token: str):
         bands = validate_bands(payload.data.get("recommendation_bands"))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    job = {**payload.data, "requirements": requirements, "must_have_requirements": must_haves,
+    fields = clean_job_fields(payload.data, user)
+    duplicate = db.jobs.find_one({"recruiterId": user["id"], "title": {"$regex": f"^{re.escape(fields['title'])}$", "$options": "i"},
+                                  "location": {"$regex": f"^{re.escape(fields['location'])}$", "$options": "i"}}, {"_id": 1})
+    if duplicate:
+        raise HTTPException(status_code=409, detail="You already posted this job (same title and location). Edit the existing job instead.")
+    requirements = payload.data.get("requirements") if isinstance(payload.data.get("requirements"), dict) else {
+        "required_skills": clean_list(fields["skills"], "Skills"), "preferred_skills": [],
+        "minimum_experience_years": float(fields["experience"]), "education": {"minimum_level": None}}
+    job = {**fields, "requirements": requirements, "must_have_requirements": must_haves,
            "recommendation_bands": bands, "scoring_weights": weights, "requirements_version": 1,
            "weight_configuration_version": 1, "id": str(uuid.uuid4()), "recruiterId": user["id"],
-           "company": payload.data.get("company") or user.get("company") or "Company", "createdAt": datetime.now(timezone.utc).date().isoformat()}
+           "createdAt": datetime.now(timezone.utc).date().isoformat()}
     db.jobs.insert_one(job)
     db.job_requirements.update_one({"job_id": job["id"]}, {"$set": {"job_id": job["id"], **requirements, "updated_at": utcnow()}}, upsert=True)
     audit(db, "job_created", user["id"], "job", job["id"], {"scoring_weights": weights})
     return public_document(job)
 
 
+@app.post("/api/jobs/image")
+async def upload_job_image(file: UploadFile = File(...), token: str = ""):
+    user = require_session(token)
+    if user.get("role") != "recruiter":
+        raise HTTPException(status_code=403, detail="Only recruiters can upload job images.")
+    content_types = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+    extension = content_types.get((file.content_type or "").lower())
+    if not extension:
+        raise HTTPException(status_code=422, detail="Job image must be a JPG, PNG, or WebP image.")
+    content = await file.read(4 * 1024 * 1024 + 1)
+    if not content or len(content) > 4 * 1024 * 1024:
+        raise HTTPException(status_code=422, detail="Job image must be 4 MB or smaller.")
+    verify_image_bytes(content, file.content_type)
+    filename = f"job-{user['id']}-{uuid.uuid4().hex}{extension}"
+    (UPLOADS_DIR / filename).write_bytes(content)
+    image_url = f"/uploads/{filename}"
+    audit(db, "job_image_uploaded", user["id"], "job", filename, {"content_type": file.content_type})
+    return {"imageUrl": image_url}
+
+
 @app.patch("/api/jobs/{job_id}")
 def update_job(job_id: str, payload: DocumentPayload, token: str):
     user = require_session(token)
-    changes = {key: value for key, value in payload.data.items() if key in {"title", "company", "location", "type", "experience", "skills", "description", "requirements", "must_have_requirements", "recommendation_bands", "scoring_weights"}}
+    changes = {key: value for key, value in payload.data.items() if key in {"title", "company", "location", "type", "experience", "skills", "description", "imageUrl", "requirements", "must_have_requirements", "recommendation_bands", "scoring_weights"}}
+    text_keys = {"title", "company", "location", "type", "experience", "skills", "description", "imageUrl"}
+    if text_keys & set(changes):
+        cleaned = clean_job_fields({**(db.jobs.find_one({"id": job_id, "recruiterId": user["id"]}, {"_id": 0}) or {}), **changes}, user)
+        changes.update({key: cleaned[key] for key in text_keys & set(changes)})
     if "scoring_weights" in changes:
         try: changes["scoring_weights"] = ScoreWeights.model_validate(changes["scoring_weights"]).model_dump()
         except ValidationError as exc: raise HTTPException(status_code=422, detail=exc.errors()) from exc
@@ -704,8 +1245,14 @@ def delete_job(job_id: str, token: str):
     result = db.jobs.delete_one({"id": job_id, "recruiterId": user["id"]})
     if not result.deleted_count:
         raise HTTPException(status_code=404, detail="Job not found.")
+    # Remove the job's applications and everything recorded for them in the hiring pipeline
+    application_ids = [item["id"] for item in db.applications.find({"jobId": job_id}, {"id": 1})]
+    for collection in ("assessment_attempts", "interview_schedules", "technical_assessments", "interviews",
+                       "ai_evaluations", "score_overrides", "final_decisions", "notifications"):
+        db[collection].delete_many({"application_id": {"$in": application_ids}})
     db.applications.delete_many({"jobId": job_id})
-    return {"ok": True}
+    audit(db, "job_deleted", user["id"], "job", job_id, {"applications_deleted": len(application_ids)})
+    return {"ok": True, "applications_deleted": len(application_ids)}
 
 
 @app.post("/api/jobs/{job_id}/candidate-evaluation")
@@ -760,26 +1307,42 @@ async def create_application(payload: DocumentPayload, token: str):
     for excluded in ("profilePhotoUrl", "photo_url", "date_of_birth", "gender", "marital_status"):
         cand_profile.pop(excluded, None)
 
-    # Calculate Candidate Profile Score (out of 100)
+    # PROFILE STRENGTH (not a job match): how complete/strong the candidate's profile is overall.
     cand_prof_score_res = scoring_service.calculate_candidate_profile_score(cand_profile, github_snapshot)
-    
-    # Calculate Job Match Score (out of 100) separately
-    job_match_res = job_match_service.calculate_job_match_score(cand_profile, job, github_snapshot, cand_prof_score_res)
+
+    # OFFICIAL JOB-MATCH SCORE: one engine, weighted by this job's scoring allocation.
     enterprise_result, evaluation_provider = await evaluate_enterprise_job(
         public_document(job), cand_profile, generate_json if model else None)
     enterprise_score_map = enterprise_scores(enterprise_result)
+    job_match_res = evidence_lists(enterprise_result)
 
     snapshot_id = (github_snapshot or {}).get("id") or (github_snapshot or {}).get("latest_snapshot_id")
     has_verified_github = bool(github_snapshot and github_snapshot.get("verification_status") in {"verified", "success"})
     
+    # Only the job id comes from the client. Job details and the candidate snapshot are taken
+    # from the database so nobody can inject scores, offers, stages or someone else's details.
+    server_snapshot = {
+        "name": user.get("name") or "", "headline": user.get("headline") or "", "phone": user.get("phone") or "",
+        "location": user.get("location") or "", "skills": user.get("skills") or "",
+        "technicalSkills": user.get("technicalSkills") or "", "softSkills": user.get("softSkills") or "",
+        "experience": user.get("experience") or 0, "cvFileName": user.get("cvFileName") or "",
+    }
     application = {
-        **payload.data,
+        "jobId": job["id"], "jobTitle": job.get("title"), "company": job.get("company"), "location": job.get("location"),
+        "type": job.get("type"), "requiredExperience": job.get("experience") or 0,
+        "candidateExperience": user.get("experience") or 0,
+        "requiredSkills": [s.strip() for s in str(job.get("skills") or "").split(",") if s.strip()],
+        "candidateSnapshot": server_snapshot,
         "id": str(uuid.uuid4()),
         "candidateId": user["id"],
         "userId": user["id"],
         "status": "Under review",
-        "candidateProfileScore": cand_prof_score_res["overall_score"],
+        # Profile strength is informational only; jobMatchScore/score is the official ranking number.
+        "profileStrengthScore": cand_prof_score_res["overall_score"],
+        "profileStrengthBreakdown": cand_prof_score_res["score_breakdown"],
+        "candidateProfileScore": cand_prof_score_res["overall_score"],  # legacy field name, kept for old readers
         "candidateProfileScoreBreakdown": cand_prof_score_res["score_breakdown"],
+        "scoreType": "official_job_match",
         "jobMatchScore": enterprise_result["candidate_score"],
         "score": enterprise_result["candidate_score"],
         "jobMatchScoreBreakdown": enterprise_result["score_breakdown"],
@@ -806,8 +1369,7 @@ async def create_application(payload: DocumentPayload, token: str):
         "finalDecision": pending_decision(),
         "appliedAt": datetime.now(timezone.utc).isoformat()
     }
-    submitted_snapshot = application.get("candidateSnapshot") if isinstance(application.get("candidateSnapshot"), dict) else {}
-    application["candidateSnapshot"] = {**submitted_snapshot,
+    application["candidateSnapshot"] = {**server_snapshot,
         "portfolioUrl": safe_portfolio_url(user.get("portfolioUrl") or (cand_profile.get("social_links") or {}).get("portfolio_url")),
         "linkedinUrl": safe_linkedin_url(user.get("linkedinUrl") or (cand_profile.get("social_links") or {}).get("linkedin_url")),
         "profilePhotoUrl": user.get("profilePhotoUrl") if user.get("photoVisibleToRecruiters") is True else None,
@@ -888,6 +1450,10 @@ async def create_application(payload: DocumentPayload, token: str):
         "evidence_confidence": enterprise_result["evidence_confidence"],
         "recommended_decision": (enterprise_result.get("recommendation") or {}).get("decision")
     })
+    try:
+        on_application_created(application["id"])  # first pipeline stage + auto-shortlist rule
+    except Exception:
+        pass  # pipeline setup must never block a successful application
     return public_document(db.applications.find_one({"id": application["id"]}))
 
 
@@ -1140,6 +1706,7 @@ def _cv_extraction_text(extraction):
 
 @app.post("/api/import-cv")
 async def import_cv(file: UploadFile = File(...), token: str = ""):
+    user = require_session(token)  # CV import (and its AI parsing) requires a signed-in user
     extension = os.path.splitext(file.filename or "")[1].lower()
     if extension not in SUPPORTED_CV_EXTENSIONS:
         raise HTTPException(status_code=415, detail="Only PDF, DOCX, TXT, JPG, PNG, and WebP CV files are supported.")
@@ -1158,7 +1725,10 @@ async def import_cv(file: UploadFile = File(...), token: str = ""):
             raise HTTPException(status_code=422, detail=f"Could not read this CV: {exc}") from exc
 
     text = text.strip()
-    is_scanned_pdf = (extension == ".pdf" and len(text) < 80)
+    # Image-based PDFs (scans, Canva/Photoshop exports) yield little or garbled text. When a
+    # PDF gives fewer than 80 words, send the PDF itself to Gemini as well so the visual
+    # content is read; the small amount of text is still included as a hint.
+    is_scanned_pdf = (extension == ".pdf" and (len(text.split()) < 80 or len(text) < 400))
     use_visual_mode = bool(media_mime_type and (extension != ".pdf" or is_scanned_pdf))
     effective_media_data = content if use_visual_mode else None
     effective_media_mime = media_mime_type if use_visual_mode else None
@@ -1170,8 +1740,7 @@ async def import_cv(file: UploadFile = File(...), token: str = ""):
         )
 
     response = {"filename": file.filename, "text": text}
-    if token:
-        user = require_session(token)
+    if user:
         if user["role"] != "candidate":
             raise HTTPException(status_code=403, detail="Only candidates can upload a CV.")
         document_id = identifier()
@@ -1491,7 +2060,8 @@ async def generate_json(prompt: str, max_output_tokens: int = 8192, timeout: int
 
 
 @app.post("/api/extract-skills")
-async def extract_skills(cv_text: str = Form(...)):
+async def extract_skills(cv_text: str = Form(...), token: str = ""):
+    require_session(token)  # AI extraction is only for signed-in users
     if not model:
         raise HTTPException(status_code=503, detail="GEMINI_API_KEY is not configured.")
 
@@ -1543,7 +2113,9 @@ async def analyze_cv(
     cv_text: str = Form(...),
     candidate_experience: float = Form(0),
     required_experience: float = Form(0),
+    token: str = "",
 ):
+    require_session(token)  # AI analysis is only for signed-in users
     # Check if cv_text is profileText with no explicit skills listed
     if cv_text.startswith("Candidate:"):
         has_profile_skills = False
@@ -1633,7 +2205,8 @@ async def analyze_cv(
 
 @app.get("/api/candidates/{candidate_id}/profile-intelligence")
 def get_candidate_profile_intelligence(candidate_id: str, token: str):
-    require_session(token)
+    user = require_session(token)
+    require_candidate_access(user, candidate_id)
     profile = candidate_service.get_complete_candidate_profile(candidate_id)
     if not profile:
         raise HTTPException(status_code=404, detail="Candidate profile not found.")
@@ -1647,3 +2220,11 @@ def get_candidate_profile_intelligence(candidate_id: str, token: str):
 
 from assessment_routes import build_assessment_router
 app.include_router(build_assessment_router(require_session))
+
+# Hiring pipeline: stages, online tests, interview scheduling, offers, notifications
+from hiring_pipeline import build_pipeline_router, on_application_created
+app.include_router(build_pipeline_router(require_session, generate_gemini_json))
+
+# Fairness & funnel report (four-fifths rule on location, education and evidence groups)
+from fairness_report import build_fairness_router
+app.include_router(build_fairness_router(require_session))

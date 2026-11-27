@@ -6,10 +6,24 @@ import LoginPage from './components/LoginPage';
 import ProfilePage from './components/ProfilePage';
 import BrandLogo from './components/BrandLogo';
 import LandingPage from './components/LandingPage';
-import { apiRequest } from './services/api';
+import ChatAssistant from './components/ChatAssistant';
+import NotificationBell from './components/NotificationBell';
+import { apiRequest, setAuthToken } from './services/api';
 
 // Key name used to persist authentication session token in browser LocalStorage
 const TOKEN_KEY = 'tv_session_token';
+
+// Job a visitor clicked "Apply now" on before signing in (so we can return them to it)
+const PENDING_JOB_KEY = 'tv_pending_job';
+function readPendingJob() {
+  try { return window.sessionStorage.getItem(PENDING_JOB_KEY) || ''; } catch { return ''; }
+}
+function storePendingJob(jobId) {
+  try {
+    if (jobId) window.sessionStorage.setItem(PENDING_JOB_KEY, jobId);
+    else window.sessionStorage.removeItem(PENDING_JOB_KEY);
+  } catch { /* storage restricted */ }
+}
 
 // Helper function to safely read authentication token from browser LocalStorage
 function readToken() {
@@ -35,6 +49,7 @@ function storeToken(token) {
 export default function App() {
   // Central Application React States
   const [token, setToken] = useState(readToken); // Auth session token
+  setAuthToken(token); // every API call sends it as an Authorization header
   const [user, setUser] = useState(null);       // Current logged-in user object ({ id, name, role, email, ... })
   const [jobs, setJobs] = useState([]);         // List of job postings
   const [applications, setApplications] = useState([]); // List of job applications
@@ -42,6 +57,8 @@ export default function App() {
   const [loading, setLoading] = useState(Boolean(token)); // Spinner loading state
   const [startupError, setStartupError] = useState(''); // Global startup error message
   const [authMode, setAuthMode] = useState(null); // Auth modal mode ('login' | 'register' | null)
+  const [pendingJobId, setPendingJobId] = useState(readPendingJob); // Job to open right after sign-in
+  const rememberJob = (jobId) => { storePendingJob(jobId); setPendingJobId(jobId || ''); };
 
   // STEP 1: Fetch initial application data on component mount or token state change
   useEffect(() => {
@@ -89,6 +106,13 @@ export default function App() {
     }
   };
 
+  const acceptAuthentication = (result) => {
+    storeToken(result.token);
+    setStartupError('');
+    setToken(result.token);
+    setUser(result.user);
+  };
+
   // STEP 3: API helper functions for mutating state (Profile, Jobs, Applications)
   const saveProfile = async (profile) => {
     const updated = await apiRequest(`/api/profile?token=${encodeURIComponent(token)}`, {
@@ -113,6 +137,13 @@ export default function App() {
       body: JSON.stringify({ data: changes }),
     });
     setJobs((current) => current.map((job) => (job.id === jobId ? updated : job)));
+  };
+
+  // Deleting a job also removes its applications on the server
+  const deleteJob = async (jobId) => {
+    await apiRequest(`/api/jobs/${jobId}`, { method: 'DELETE' });
+    setJobs((current) => current.filter((job) => job.id !== jobId));
+    setApplications((current) => current.filter((item) => item.jobId !== jobId));
   };
 
   const addApplication = async (application) => {
@@ -158,6 +189,7 @@ export default function App() {
     return (
       <LoginPage
         onLogin={handleAuth}
+        onAuthenticated={acceptAuthentication}
         initialError={startupError}
         initialMode={authMode}
         onBack={() => { setAuthMode(null); setStartupError(''); }}
@@ -168,59 +200,78 @@ export default function App() {
   // View 2: Public Landing Page for unauthenticated visitors
   if (!user) {
     return (
-      <LandingPage
-        jobs={jobs}
-        loading={loading}
-        onSignIn={() => setAuthMode('login')}
-        onCreateAccount={() => setAuthMode('register')}
-        onApply={() => setAuthMode('login')}
-      />
+      <>
+        <LandingPage
+          jobs={jobs}
+          loading={loading}
+          onSignIn={() => setAuthMode('login')}
+          onCreateAccount={() => setAuthMode('register')}
+          onApply={(job) => rememberJob(job?.id)}
+        />
+        <ChatAssistant />
+      </>
     );
   }
+
+  // Recruiters can't apply, so drop any pending job after they sign in
+  if (user && user.role === 'recruiter' && pendingJobId) storePendingJob('');
 
   // View 3: App Loading Spinner while fetching initial profile
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
-        <Loader2 className="animate-spin" size={32} />
+      <div className="relative flex min-h-screen flex-col items-center justify-center gap-4 overflow-hidden bg-slate-950 text-white">
+        <div className="pointer-events-none absolute -left-24 top-1/4 h-80 w-80 rounded-full bg-blue-600/30 blur-3xl animate-float-blob" />
+        <div className="pointer-events-none absolute -right-24 bottom-1/4 h-80 w-80 rounded-full bg-indigo-500/25 blur-3xl animate-float-blob [animation-delay:-6s]" />
+        <Loader2 className="relative animate-spin text-blue-300" size={36} />
+        <p className="relative text-sm font-medium text-slate-400">Loading your workspace...</p>
       </div>
     );
   }
 
+  const navButton = (active) => `group relative flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-semibold ${
+    active
+      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-glow'
+      : 'text-slate-600 hover:bg-blue-50 hover:text-blue-700'
+  }`;
+  const initials = String(user.name || user.email || '?').trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase();
+
   // View 4: Main Authenticated Dashboard Shell (Header + Navigation + Active Page View)
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col">
-      <header className="sticky top-0 z-40 flex items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 py-3 shadow-sm backdrop-blur sm:px-6">
-        <BrandLogo />
-        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
-          <button
-            onClick={() => setPage('dashboard')}
-            className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${
-              page === 'dashboard' ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <LayoutDashboard size={17} />
-            <span className="hidden md:inline">Home</span>
-          </button>
-          <button
-            onClick={() => setPage('profile')}
-            className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${
-              page === 'profile' ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <User size={17} />
-            <span className="hidden md:inline">Profile</span>
-          </button>
-          <button
-            onClick={logout}
-            className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-          >
-            <LogOut size={17} />
-            <span className="hidden sm:inline">Logout</span>
-          </button>
+    <div className="min-h-screen text-slate-800 font-sans flex flex-col">
+      <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 shadow-[0_1px_0_rgb(255_255_255/0.6),0_8px_30px_-20px_rgb(25_26_53/0.35)] backdrop-blur-xl">
+        <div className="h-0.5 w-full bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 bg-[length:200%_100%] animate-gradient-pan" />
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6 lg:px-8">
+          <BrandLogo />
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+            <nav className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50/80 p-1" aria-label="Primary">
+              <button onClick={() => setPage('dashboard')} className={navButton(page === 'dashboard')} aria-current={page === 'dashboard' ? 'page' : undefined}>
+                <LayoutDashboard size={17} className="transition-transform group-hover:-rotate-6" />
+                <span className="hidden md:inline">Home</span>
+              </button>
+              <button onClick={() => setPage('profile')} className={navButton(page === 'profile')} aria-current={page === 'profile' ? 'page' : undefined}>
+                <User size={17} className="transition-transform group-hover:scale-110" />
+                <span className="hidden md:inline">Profile</span>
+              </button>
+            </nav>
+            <div className="hidden items-center gap-2.5 border-l border-slate-200 pl-3 lg:flex">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-500 text-xs font-bold text-white ring-2 ring-white shadow-glow">{initials}</span>
+              <div className="leading-tight">
+                <p className="max-w-[160px] truncate text-sm font-semibold text-slate-900">{user.name || user.email}</p>
+                <p className="text-xs capitalize text-slate-500">{user.role}</p>
+              </div>
+            </div>
+            <NotificationBell />
+            <button
+              onClick={logout}
+              className="group flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+            >
+              <LogOut size={17} className="transition-transform group-hover:translate-x-0.5" />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
+          </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
+      <main key={page} className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
         {page === 'profile' ? (
           <ProfilePage user={user} token={token} onSave={saveProfile} />
         ) : user.role === 'recruiter' ? (
@@ -231,6 +282,7 @@ export default function App() {
             applications={applications}
             onAddJob={addJob}
             onUpdateJob={updateJob}
+            onDeleteJob={deleteJob}
             onUpdateApplicationStatus={updateApplicationStatus}
           />
         ) : (
@@ -243,9 +295,12 @@ export default function App() {
             onApply={addApplication}
             onWithdraw={withdrawApplication}
             onNavigateProfile={() => setPage('profile')}
+            initialJobId={pendingJobId}
+            onInitialJobOpened={() => rememberJob('')}
           />
         )}
       </main>
+      <ChatAssistant token={token} user={user} />
     </div>
   );
 }

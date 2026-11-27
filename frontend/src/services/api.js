@@ -17,12 +17,32 @@ const API_URL = import.meta.env.VITE_API_URL || '';
  * @param {object} options - Fetch options including HTTP method, headers, and body
  * @returns {Promise<object>} - Parsed JSON response from the server
  */
+// Current session token. Set by App via setAuthToken(); sent as an Authorization header
+// so it never appears in URLs (URLs leak into browser history, proxy and server logs).
+let authToken = '';
+export function setAuthToken(token) { authToken = token || ''; }
+
+// Moves any legacy `token=` query parameter out of the URL and returns { path, token }.
+function extractToken(path) {
+  const [base, query = ''] = String(path).split('?');
+  if (!query) return { path, token: '' };
+  const params = new URLSearchParams(query);
+  const token = params.get('token') || '';
+  params.delete('token');
+  const rest = params.toString();
+  return { path: rest ? `${base}?${rest}` : base, token };
+}
+
 export async function apiRequest(path, options = {}) {
   let response;
 
   // STEP 2: Configure Request Headers and Execute Network Fetch
   try {
     const headers = new Headers(options.headers || {});
+    const extracted = extractToken(path);
+    path = extracted.path;
+    const bearer = extracted.token || authToken;
+    if (bearer && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${bearer}`);
 
     // WHY THIS STEP: If sending a JSON payload string, we must tell the server
     // that the Content-Type is 'application/json'. We skip this if sending FormData (file uploads),
@@ -55,7 +75,10 @@ export async function apiRequest(path, options = {}) {
     const validation = Array.isArray(data.detail)
       ? data.detail.map((item) => item.msg).join(', ')
       : data.detail;
-    throw new Error(validation || data.message || `Request failed (${response.status}).`);
+    const error = new Error(validation || data.message || `Request failed (${response.status}).`);
+    error.status = response.status;
+    error.data = data;
+    throw error;
   }
 
   // Return the parsed JSON data object

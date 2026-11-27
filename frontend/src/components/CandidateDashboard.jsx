@@ -1,13 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Briefcase, CheckCircle, Clock3, FileText, Loader2, MapPin, Search, Target, Upload, X } from 'lucide-react';
 import { apiForm, apiRequest } from '../services/api';
+import ApplicationJourney from './ApplicationJourney';
+import CvReviewModal from './CvReviewModal';
+import JobImage from './JobImage';
+import { fmt, revealOnOpen } from '../services/format';
 
 // =========================================================================================
 // FILE: CandidateDashboard.jsx
 // PURPOSE: Candidate portal to browse jobs, upload CVs, view AI match scores, and apply.
 // =========================================================================================
 
-export default function CandidateDashboard({ jobs = [], user, token, applications = [], onSaveProfile, onApply, onWithdraw, onNavigateProfile }) {
+export default function CandidateDashboard({ jobs = [], user, token, applications = [], onSaveProfile, onApply, onWithdraw, onNavigateProfile, initialJobId = '', onInitialJobOpened }) {
   // ---------------------------------------------------------------------------------------
   // STEP 1: REFS & DOM ANCHORS
   // WHY THIS STEP:
@@ -16,8 +20,23 @@ export default function CandidateDashboard({ jobs = [], user, token, application
   // ---------------------------------------------------------------------------------------
   const fileInputRef = useRef(null);
   const applicationsRef = useRef(null);
-  const [selectedJobId, setSelectedJobId] = useState(jobs[0]?.id || null);
+  const [selectedJobId, setSelectedJobId] = useState(() => (initialJobId && jobs.some((job) => job.id === initialJobId) ? initialJobId : jobs[0]?.id || null));
+  const [resumeJobTitle, setResumeJobTitle] = useState('');
+  const jobDetailsRef = useRef(null);
+
+  // If the visitor clicked "Apply now" on the landing page, open that job right after sign-in
+  useEffect(() => {
+    if (!initialJobId) return;
+    const job = jobs.find((item) => item.id === initialJobId);
+    if (!job) return;
+    setSelectedJobId(job.id);
+    setResumeJobTitle(job.title);
+    onInitialJobOpened?.();
+    window.setTimeout(() => jobDetailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+  }, [initialJobId, jobs]);
   const [cvText, setCvText] = useState('');
+  const [cvReview, setCvReview] = useState(null); // extracted CV details waiting for the candidate to confirm
+  const [cvReviewSaving, setCvReviewSaving] = useState(false);
   const [fileName, setFileName] = useState('');
   const [importing, setImporting] = useState(false);
   const [importStep, setImportStep] = useState(0);
@@ -115,7 +134,8 @@ export default function CandidateDashboard({ jobs = [], user, token, application
         extractedTech = details.technical_skills || [];
         extractedSoft = details.soft_skills || [];
         extractedSkills = analysis.extracted_skills || [...extractedTech, ...extractedSoft];
-        setResult(analysis);
+        // Only the extracted profile details are used here. The official job-match score comes
+        // from "Analyze & Apply", so this older analysis score is intentionally not displayed.
       }
 
       const newTechSkills = mergeSkills(user.technicalSkills || '', extractedTech);
@@ -140,13 +160,14 @@ export default function CandidateDashboard({ jobs = [], user, token, application
         ...(details.githubUrl ? { githubUrl: details.githubUrl } : {}),
         ...(details.portfolioUrl ? { portfolioUrl: details.portfolioUrl } : {}),
       };
-      onSaveProfile(profileUpdate);
       setCvText(imported.text); setFileName(imported.filename || file.name);
-
-      const techCount = extractedTech.length;
-      const softCount = extractedSoft.length;
-      const totalCount = extractedSkills.length;
-      setMessage(`CV parsed with Gemini AI: ${techCount > 0 ? `${techCount} Technical & ${softCount} Soft skills` : `${totalCount} skills`} extracted and profile saved!`);
+      // Let the candidate check and correct the extracted details before saving
+      const extracted = imported.structured_extraction || {};
+      setCvReview({
+        update: { name: user.name || '', ...profileUpdate },
+        fileName: imported.filename || file.name,
+        records: { experience: extracted.experience || [], education: extracted.education || [], projects: extracted.projects || [] },
+      });
     } catch (err) { setError(err.message || 'CV processing failed. Please check the backend.'); }
     finally {
       setImporting(false);
@@ -250,6 +271,17 @@ export default function CandidateDashboard({ jobs = [], user, token, application
   };
 
   return <div className="min-w-0 space-y-6 sm:space-y-8">
+    {cvReview && <CvReviewModal update={cvReview.update} records={cvReview.records} fileName={cvReview.fileName} saving={cvReviewSaving}
+      onCancel={() => { setCvReview(null); setMessage('CV uploaded. Your profile details were not changed.'); }}
+      onConfirm={async (finalUpdate) => {
+        setCvReviewSaving(true);
+        try {
+          await onSaveProfile(finalUpdate);
+          setMessage(`CV details checked and saved: ${finalUpdate.technicalSkills.split(',').filter((x) => x.trim()).length} technical and ${finalUpdate.softSkills.split(',').filter((x) => x.trim()).length} soft skills.`);
+          setCvReview(null);
+        } catch (err) { setError(err.message || 'Could not save your profile.'); }
+        finally { setCvReviewSaving(false); }
+      }} />}
     {applications.length > 0 && <div className="flex justify-end"><button type="button" onClick={showApplications} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-100">My Applications ({applications.length})</button></div>}
     {!hasProfileSkills && (
       <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-5 text-amber-900 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -285,11 +317,18 @@ export default function CandidateDashboard({ jobs = [], user, token, application
 
     <section>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h2 className="text-xl font-bold">Find your next role</h2><p className="mt-1 text-sm text-slate-500">Search by title, company, skill, or location.</p></div><form onSubmit={(event)=>{event.preventDefault();setSearchQuery(searchDraft);}} className="flex w-full max-w-xl gap-2"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18}/><input value={searchDraft} onChange={(e)=>setSearchDraft(e.target.value)} placeholder="Search jobs" className="h-11 w-full rounded-lg border border-slate-300 pl-10 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"/></div><button className="h-11 rounded-lg bg-slate-900 px-5 text-sm font-bold text-white hover:bg-slate-800">Search</button></form></div>
-      <div className="flex gap-3 overflow-x-auto pb-2">{filteredJobs.map((job) => <button key={job.id} onClick={() => { setSelectedJobId(job.id); setResult(null); setApplied(false); }} className={`min-w-64 rounded-lg border p-4 text-left transition ${selectedJob?.id === job.id ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 bg-white hover:border-slate-300'}`}><p className="font-bold">{job.title}</p><p className="mt-1 text-sm text-slate-500">{job.company} · {job.location}</p><div className="mt-3 flex gap-2"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold">{job.type}</span><span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700">{Number(job.experience || 0)}+ yrs</span></div></button>)}{!filteredJobs.length&&<div className="w-full rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">No jobs match “{searchQuery}”.</div>}</div>
+      <div className="flex gap-3 overflow-x-auto pb-2">{filteredJobs.map((job) => <button key={job.id} onClick={() => { setSelectedJobId(job.id); setResult(null); setApplied(false); }} className={`min-w-64 overflow-hidden rounded-lg border text-left transition ${selectedJob?.id === job.id ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 bg-white hover:border-slate-300'}`}><JobImage src={job.imageUrl} title={job.title} className="h-28 w-full"/><div className="p-4"><p className="font-bold">{job.title}</p><p className="mt-1 text-sm text-slate-500">{job.company} · {job.location}</p><div className="mt-3 flex gap-2"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold">{job.type}</span><span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700">{Number(job.experience || 0)}+ yrs</span></div></div></button>)}{!filteredJobs.length&&<div className="w-full rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">No jobs match “{searchQuery}”.</div>}</div>
     </section>
 
     <div className="grid gap-8 md:grid-cols-2"><div className="rounded-xl border bg-white p-6 shadow-sm">
-      <h2 className="text-xl font-bold">{selectedJob?.title || 'Select a job'}</h2><p className="mt-1 text-slate-500">{selectedJob ? `${selectedJob.company} · ${selectedJob.location}` : 'No available job selected'}</p><p className="mt-3 text-sm font-semibold text-slate-700">Experience: {Number(selectedJob?.experience || 0)}+ years required <span className="font-normal text-slate-400">· You have {Number(user.experience || 0)} years</span></p>
+      {resumeJobTitle && selectedJob?.title === resumeJobTitle && (
+        <div className="mb-4 flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 animate-fade-up">
+          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">✓</span>
+          <p className="flex-1">Welcome back! Continue your application for <strong>{resumeJobTitle}</strong>: click <strong>Analyze &amp; Apply</strong> below.</p>
+          <button type="button" onClick={() => setResumeJobTitle('')} aria-label="Dismiss" className="rounded-full px-2 text-blue-700 hover:bg-blue-100">×</button>
+        </div>
+      )}
+      <h2 ref={jobDetailsRef} className="scroll-mt-24 text-xl font-bold">{selectedJob?.title || 'Select a job'}</h2><p className="mt-1 text-slate-500">{selectedJob ? `${selectedJob.company} · ${selectedJob.location}` : 'No available job selected'}</p><p className="mt-3 text-sm font-semibold text-slate-700">Experience: {Number(selectedJob?.experience || 0)}+ years required <span className="font-normal text-slate-400">· You have {Number(user.experience || 0)} years</span></p>
       {selectedJob?.description&&<p className="mt-4 text-sm leading-6 text-slate-600">{selectedJob.description}</p>}
       <div className="my-6"><h3 className="mb-2 text-sm font-semibold">Required Skills</h3><div className="flex flex-wrap gap-2">{jobSkills.split(',').map((skill)=><span key={skill} className="rounded-full bg-slate-100 px-2 py-1 text-xs">{skill.trim()}</span>)}</div></div>
       <div className="border-t pt-6"><div className="mb-2 flex items-center justify-between"><label className="text-sm font-semibold">CV upload <span className="font-normal text-slate-400">(optional)</span></label><span className="text-xs text-slate-400">Profile is used without a CV</span></div>
@@ -368,7 +407,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
     {hasProfileSkills && result && !existingApplication && !applied ? <div className="relative overflow-hidden rounded-xl border bg-white p-6 shadow-sm">
       <div className="absolute inset-x-0 top-0 h-1 bg-blue-600"/>
       <h3 className="mb-6 flex items-center gap-2 text-lg font-bold"><span className="rounded-lg bg-blue-100 p-1.5 text-blue-700"><Target size={18}/></span>Compatibility Analysis</h3>
-      <div className="mb-6 flex items-center gap-4"><div className={`flex h-16 w-16 items-center justify-center rounded-full border-4 ${result.score>=80?'border-green-500 text-green-600':result.score>=50?'border-orange-500 text-orange-600':'border-red-500 text-red-600'}`}><b>{result.score}%</b></div><div><p className="font-bold">{result.match_level||(result.score>=80?'Strong Match':result.score>=50?'Moderate Match':'Low Match')}</p><p className="text-sm text-slate-500">Final compatibility score for this job</p></div></div>
+      <div className="mb-6 flex items-center gap-4"><div className={`flex h-16 w-16 items-center justify-center rounded-full border-4 ${result.score>=80?'border-green-500 text-green-600':result.score>=50?'border-orange-500 text-orange-600':'border-red-500 text-red-600'}`}><b>{fmt(result.score)}%</b></div><div><p className="font-bold">{result.match_level||(result.score>=80?'Strong Match':result.score>=50?'Moderate Match':'Low Match')}</p><p className="text-sm text-slate-500">Final compatibility score for this job</p></div></div>
       <CandidateImprovementSuggestions analysis={result}/>
       <ResultBox title="Strongest Matches" text={result.strongest_matches?.join(', ')||'No strong match evidence identified'} color="green"/>
       <ResultBox title="Recommendation" text={result.recommendation?.reason||'Manual review recommended'} color="blue"/>
@@ -572,12 +611,13 @@ function CandidateImprovementSuggestions({ analysis }) {
 function ApplicationReview({ application }) {
   const analysis = application.enterpriseEvaluation || application.analysis || {};
   const profile = application.candidateSnapshot || {};
-  return <div className="border-t border-slate-200 bg-slate-50 px-5 py-5"><h3 className="mb-5 flex items-center gap-2 text-lg font-bold text-slate-900"><span className="rounded-lg bg-blue-100 p-1.5 text-blue-700"><Target size={18}/></span>Compatibility Analysis</h3><div className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]"><div><h4 className="text-xs font-bold uppercase text-slate-500">Submitted Profile</h4><dl className="mt-3 grid gap-3 text-sm"><div><dt className="text-xs text-slate-400">Candidate</dt><dd className="font-semibold text-slate-800">{profile.name||'Not recorded'}</dd></div><div><dt className="text-xs text-slate-400">Headline</dt><dd className="font-semibold text-slate-800">{profile.headline||'Not provided'}</dd></div><div><dt className="text-xs text-slate-400">Experience</dt><dd className="font-semibold text-slate-800">{application.candidateExperience??profile.experience??0} years / {application.requiredExperience??0} required</dd></div><div><dt className="text-xs text-slate-400">CV</dt><dd className="font-semibold text-slate-800">{profile.cvFileName||'Profile application'}</dd></div></dl></div><div><h4 className="text-xs font-bold uppercase text-slate-500">Final Score</h4><div className="mt-3 text-sm font-bold"><span className="rounded-lg bg-blue-600 px-3 py-2 text-white">{application.overallScore??application.score}% total</span></div><div className="mt-5"><CandidateImprovementSuggestions analysis={analysis}/></div></div></div><div className="mt-5 border-t border-slate-200 pt-5"><h4 className="text-xs font-bold uppercase text-blue-700">Recommendation</h4><p className="mt-2 text-sm leading-6 text-slate-700">{analysis.recommendation?.reason||analysis.ai_suggestion||'Keep your profile evidence current and tailor it to the role requirements.'}</p></div></div>;
+  return <div ref={revealOnOpen} className="scroll-mt-24 border-t border-slate-200 bg-slate-50 px-5 py-5"><h3 className="mb-5 flex items-center gap-2 text-lg font-bold text-slate-900"><span className="rounded-lg bg-blue-100 p-1.5 text-blue-700"><Target size={18}/></span>Compatibility Analysis</h3><div className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]"><div><h4 className="text-xs font-bold uppercase text-slate-500">Submitted Profile</h4><dl className="mt-3 grid gap-3 text-sm"><div><dt className="text-xs text-slate-400">Candidate</dt><dd className="font-semibold text-slate-800">{profile.name||'Not recorded'}</dd></div><div><dt className="text-xs text-slate-400">Headline</dt><dd className="font-semibold text-slate-800">{profile.headline||'Not provided'}</dd></div><div><dt className="text-xs text-slate-400">Experience</dt><dd className="font-semibold text-slate-800">{application.candidateExperience??profile.experience??0} years / {application.requiredExperience??0} required</dd></div><div><dt className="text-xs text-slate-400">CV</dt><dd className="font-semibold text-slate-800">{profile.cvFileName||'Profile application'}</dd></div></dl></div><div><h4 className="text-xs font-bold uppercase text-slate-500">Final Score</h4><div className="mt-3 text-sm font-bold"><span className="rounded-lg bg-blue-600 px-3 py-2 text-white">{fmt(application.overallScore??application.score)}% total</span></div><div className="mt-5"><CandidateImprovementSuggestions analysis={analysis}/></div></div></div><div className="mt-5 border-t border-slate-200 pt-5"><h4 className="text-xs font-bold uppercase text-blue-700">Recommendation</h4><p className="mt-2 text-sm leading-6 text-slate-700">{analysis.recommendation?.reason||analysis.ai_suggestion||'Keep your profile evidence current and tailor it to the role requirements.'}</p></div></div>;
 }
 
 function ApplicationStatus({ applications, jobs, onWithdraw }) {
   const [pendingWithdrawal, setPendingWithdrawal] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
+  const [progressId, setProgressId] = useState(null); // application whose hiring progress is open
   const confirmWithdrawal = () => {
     onWithdraw(pendingWithdrawal.id);
     setPendingWithdrawal(null);
@@ -585,7 +625,7 @@ function ApplicationStatus({ applications, jobs, onWithdraw }) {
 
   return <section>
     <div className="mb-4 flex items-end justify-between"><div><h2 className="text-xl font-bold text-slate-900">My applications</h2><p className="mt-1 text-sm text-slate-500">Track every submitted application in one place.</p></div><span className="text-sm font-semibold text-slate-500">{applications.length} total</span></div>
-    <div className="grid gap-3">{applications.map((application)=>{const job=jobs.find((item)=>item.id===application.jobId);const expanded=expandedId===application.id;return <article key={application.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"><div className="grid gap-4 p-5 sm:grid-cols-[1fr_auto] sm:items-center"><div className="flex gap-4"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><Briefcase size={21}/></div><div><h3 className="font-bold text-slate-900">{application.jobTitle||job?.title}</h3><p className="mt-1 text-sm text-slate-500">{application.company||job?.company}</p><div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500"><span className="flex items-center gap-1"><MapPin size={13}/>{application.location||job?.location}</span><span className="flex items-center gap-1"><Clock3 size={13}/>Applied {new Date(application.appliedAt).toLocaleDateString()}</span><span className="font-bold text-blue-700">{application.score}% match</span></div></div></div><div className="flex flex-wrap items-center gap-2 sm:justify-end"><span className="w-fit rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700">{application.status}</span><button onClick={()=>setExpandedId(expanded?null:application.id)} className="rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50">{expanded?'Hide Details':'Review Details'}</button><button onClick={()=>setPendingWithdrawal(application)} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">Withdraw Application</button></div></div>{expanded&&<ApplicationReview application={application}/>}</article>})}{!applications.length&&<div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center"><Briefcase className="mx-auto text-slate-300" size={32}/><p className="mt-3 font-semibold text-slate-600">No applications yet</p><p className="mt-1 text-sm text-slate-400">Analyze a role and confirm your first application.</p></div>}</div>
+    <div className="grid gap-3">{applications.map((application)=>{const job=jobs.find((item)=>item.id===application.jobId);const expanded=expandedId===application.id;return <article key={application.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"><div className="grid gap-4 p-5 sm:grid-cols-[1fr_auto] sm:items-center"><div className="flex gap-4"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><Briefcase size={21}/></div><div><h3 className="font-bold text-slate-900">{application.jobTitle||job?.title}</h3><p className="mt-1 text-sm text-slate-500">{application.company||job?.company}</p><div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500"><span className="flex items-center gap-1"><MapPin size={13}/>{application.location||job?.location}</span><span className="flex items-center gap-1"><Clock3 size={13}/>Applied {new Date(application.appliedAt).toLocaleDateString()}</span><span className="font-bold text-blue-700">{fmt(application.score)}% match</span></div></div></div><div className="flex flex-wrap items-center gap-2 sm:justify-end"><span className="w-fit rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700">{application.status}</span><button onClick={()=>setProgressId(progressId===application.id?null:application.id)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white">{progressId===application.id?'Hide progress':'Track progress'}</button><button onClick={()=>setExpandedId(expanded?null:application.id)} className="rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50">{expanded?'Hide Details':'Review Details'}</button><button onClick={()=>setPendingWithdrawal(application)} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">Withdraw Application</button></div></div>{progressId===application.id&&<ApplicationJourney applicationId={application.id} candidateName={application.candidateSnapshot?.name}/>}{expanded&&<ApplicationReview application={application}/>}</article>})}{!applications.length&&<div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center"><Briefcase className="mx-auto text-slate-300" size={32}/><p className="mt-3 font-semibold text-slate-600">No applications yet</p><p className="mt-1 text-sm text-slate-400">Analyze a role and confirm your first application.</p></div>}</div>
     {pendingWithdrawal && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="withdraw-title"><div className="w-full max-w-md rounded-lg bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h3 id="withdraw-title" className="font-bold text-slate-900">Withdraw Application</h3><button onClick={()=>setPendingWithdrawal(null)} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Close"><X size={19}/></button></div><div className="p-5"><p className="text-sm leading-6 text-slate-600">Are you sure you want to withdraw your application for <strong className="text-slate-900">{pendingWithdrawal.jobTitle}</strong>? This application record will be removed.</p><div className="mt-6 flex justify-end gap-3"><button onClick={()=>setPendingWithdrawal(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancel</button><button onClick={confirmWithdrawal} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Withdraw Application</button></div></div></div></div>}
   </section>;
 }

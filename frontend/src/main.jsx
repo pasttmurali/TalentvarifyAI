@@ -9,6 +9,7 @@ import ReactDOM from 'react-dom/client'
 // - index.css: Imports TailwindCSS base styles and utility classes
 import App from './App.jsx'
 import './index.css'
+import { initInteractions } from './interactions.js'
 
 // STEP 3: Define an ErrorBoundary component
 // WHY THIS STEP: If any unexpected JavaScript error crashes the React component tree,
@@ -70,6 +71,9 @@ ReactDOM.createRoot(root).render(
     </ErrorBoundary>
   </React.StrictMode>,
 )
+
+// Visual-only interaction effects (ripple, card light, scroll progress, back-to-top, reveal)
+initInteractions()
 
 // Keep the static splash visible while the initial JavaScript bundle mounts,
 // then fade it away without delaying access to the application.
