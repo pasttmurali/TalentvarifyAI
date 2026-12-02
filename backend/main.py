@@ -34,6 +34,7 @@ import re
 import dns.resolver
 from dotenv import load_dotenv
 from database import connect_database, db
+from storage import save_image
 from validation import clean_choice, clean_list, clean_number, clean_phone, clean_text, clean_url, looks_like_spam, verify_image_bytes
 from cv_document import extract_cv_content, find_github_profile_url, find_linkedin_profile_url, infer_cv_sections_from_text
 from cv_normalization import (
@@ -752,9 +753,10 @@ async def upload_profile_photo(file: UploadFile = File(...), token: str = ""):
         raise HTTPException(status_code=422, detail="Profile photo must be 2 MB or smaller.")
     verify_image_bytes(content, file.content_type)
     filename = f"profile-{user['id']}-{uuid.uuid4().hex}{extension}"
-    path = UPLOADS_DIR / filename
-    path.write_bytes(content)
-    photo_url = f"/uploads/{filename}"
+    try:
+        photo_url = save_image(content, filename, UPLOADS_DIR)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Could not store the photo. Please try again.")
     db.users.update_one({"id": user["id"]}, {"$set": {"profilePhotoUrl": photo_url}})
     collection = "candidates" if user["role"] == "candidate" else "recruiters"
     db[collection].update_one({"id": user["id"]}, {"$set": {"profile_photo_url": photo_url, "updated_at": utcnow()}}, upsert=True)
@@ -1213,8 +1215,10 @@ async def upload_job_image(file: UploadFile = File(...), token: str = ""):
         raise HTTPException(status_code=422, detail="Job image must be 4 MB or smaller.")
     verify_image_bytes(content, file.content_type)
     filename = f"job-{user['id']}-{uuid.uuid4().hex}{extension}"
-    (UPLOADS_DIR / filename).write_bytes(content)
-    image_url = f"/uploads/{filename}"
+    try:
+        image_url = save_image(content, filename, UPLOADS_DIR)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Could not store the image. Please try again.")
     audit(db, "job_image_uploaded", user["id"], "job", filename, {"content_type": file.content_type})
     return {"imageUrl": image_url}
 

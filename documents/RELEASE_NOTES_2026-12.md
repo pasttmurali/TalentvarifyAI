@@ -152,3 +152,12 @@ Documented in RELEASE_NOTES_2026-11.md, under *Pre-production hardening*:
 - On Render, set `GEMINI_API_KEY`, `GOOGLE_CLIENT_ID`, `MONGODB_URI`, `SMTP_*` and
   `ENVIRONMENT=production`.
 - Restart the frontend dev server after changing `tailwind.config.js`.
+
+## 8. Image storage on Cloudinary
+- Job images and profile photos are stored on **Cloudinary** when `CLOUDINARY_URL` is set,
+  so they survive Render redeploys. Without it, files are saved in the local `uploads/` folder.
+- Uses Cloudinary's signed REST API (no extra package). File: `backend/storage.py`.
+- Deleting an account also deletes that user's Cloudinary images.
+- Images uploaded before this change were stored on Render's disk and are already lost; those
+  jobs show the default image until a new image is uploaded.
+- Tests: `backend/tests/test_storage.py`.

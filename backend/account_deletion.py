@@ -14,6 +14,7 @@ Deletes the user and every record that belongs to them:
 from pathlib import Path
 
 from domain import reset_candidate_profile
+from storage import delete_remote_images
 
 APPLICATION_CHILD_COLLECTIONS = (
     "ai_evaluations", "interviews", "technical_assessments", "score_overrides", "final_decisions",
@@ -91,7 +92,7 @@ def delete_account(db, user, uploads_dir, notify=None):
         counts["email_otp_challenges"] = _delete(db, "email_otp_challenges", {"email": email})
         counts["feedback"] = _delete(db, "feedback", {"email": email})
     counts["audit_logs"] = _delete(db, "audit_logs", {"$or": [{"actor_id": user_id}, {"entity_id": user_id}]})
-    counts["uploaded_files"] = _remove_uploads(uploads_dir, user_id, upload_urls)
+    counts["uploaded_files"] = _remove_uploads(uploads_dir, user_id, upload_urls) + delete_remote_images(upload_urls)
     counts["sessions"] = _delete(db, "sessions", {"userId": user_id})
     counts["users"] = _delete(db, "users", {"id": user_id})
     return {key: value for key, value in counts.items() if value}
