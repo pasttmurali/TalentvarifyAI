@@ -162,6 +162,12 @@ export default function App() {
     setApplications((current) => current.filter((item) => item.id !== applicationId));
   };
 
+  // Replace one application in state after a selection-step change (stage + status come from the server)
+  const replaceApplication = (updated) => {
+    if (!updated?.id) return;
+    setApplications((current) => current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)));
+  };
+
   const updateApplicationStatus = async (applicationId, status) => {
     const updated = await apiRequest(`/api/applications/${applicationId}/status?token=${encodeURIComponent(token)}`, {
       method: 'PATCH',
@@ -176,6 +182,18 @@ export default function App() {
       await apiRequest(`/api/session?token=${encodeURIComponent(token)}`, { method: 'DELETE' });
     } catch { /* Always clear local state even if network request fails */ }
     storeToken('');
+    setToken('');
+    setUser(null);
+    setJobs([]);
+    setApplications([]);
+    setPage('dashboard');
+  };
+
+  // Permanently delete the account and all its data, then return to the public site
+  const deleteAccount = async (confirm) => {
+    await apiRequest('/api/account/delete', { method: 'POST', body: JSON.stringify({ confirm }) });
+    storeToken('');
+    try { window.sessionStorage.clear(); } catch { /* storage restricted */ }
     setToken('');
     setUser(null);
     setJobs([]);
@@ -219,11 +237,11 @@ export default function App() {
   // View 3: App Loading Spinner while fetching initial profile
   if (loading) {
     return (
-      <div className="relative flex min-h-screen flex-col items-center justify-center gap-4 overflow-hidden bg-slate-950 text-white">
-        <div className="pointer-events-none absolute -left-24 top-1/4 h-80 w-80 rounded-full bg-blue-600/30 blur-3xl animate-float-blob" />
-        <div className="pointer-events-none absolute -right-24 bottom-1/4 h-80 w-80 rounded-full bg-indigo-500/25 blur-3xl animate-float-blob [animation-delay:-6s]" />
-        <Loader2 className="relative animate-spin text-blue-300" size={36} />
-        <p className="relative text-sm font-medium text-slate-400">Loading your workspace...</p>
+      <div className="relative flex min-h-screen flex-col items-center justify-center gap-4 overflow-hidden text-slate-800">
+        <div className="pointer-events-none absolute -left-24 top-1/4 h-80 w-80 rounded-full bg-blue-300/30 blur-3xl animate-float-blob" />
+        <div className="pointer-events-none absolute -right-24 bottom-1/4 h-80 w-80 rounded-full bg-indigo-200/30 blur-3xl animate-float-blob [animation-delay:-6s]" />
+        <Loader2 className="relative animate-spin text-blue-600" size={36} />
+        <p className="relative text-sm font-medium text-slate-600">Loading your workspace...</p>
       </div>
     );
   }
@@ -241,8 +259,8 @@ export default function App() {
       <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 shadow-[0_1px_0_rgb(255_255_255/0.6),0_8px_30px_-20px_rgb(25_26_53/0.35)] backdrop-blur-xl">
         <div className="h-0.5 w-full bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 bg-[length:200%_100%] animate-gradient-pan" />
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6 lg:px-8">
-          <BrandLogo />
-          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+          <div className="min-w-0"><BrandLogo /></div>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <nav className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50/80 p-1" aria-label="Primary">
               <button onClick={() => setPage('dashboard')} className={navButton(page === 'dashboard')} aria-current={page === 'dashboard' ? 'page' : undefined}>
                 <LayoutDashboard size={17} className="transition-transform group-hover:-rotate-6" />
@@ -262,18 +280,21 @@ export default function App() {
             </div>
             <NotificationBell />
             <button
+              type="button"
               onClick={logout}
-              className="group flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+              title="Sign out"
+              aria-label="Sign out"
+              className="group flex items-center gap-2 whitespace-nowrap rounded-full border border-red-200 bg-white px-3 py-2 text-sm font-bold text-red-600 hover:border-red-300 hover:bg-red-50"
             >
               <LogOut size={17} className="transition-transform group-hover:translate-x-0.5" />
-              <span className="hidden sm:inline">Logout</span>
+              <span className="hidden min-[400px]:inline">Sign out</span>
             </button>
           </div>
         </div>
       </header>
       <main key={page} className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
         {page === 'profile' ? (
-          <ProfilePage user={user} token={token} onSave={saveProfile} />
+          <ProfilePage user={user} token={token} onSave={saveProfile} onDeleteAccount={deleteAccount} />
         ) : user.role === 'recruiter' ? (
           <RecruiterDashboard
             user={user}
@@ -284,6 +305,7 @@ export default function App() {
             onUpdateJob={updateJob}
             onDeleteJob={deleteJob}
             onUpdateApplicationStatus={updateApplicationStatus}
+            onApplicationUpdated={replaceApplication}
           />
         ) : (
           <CandidateDashboard

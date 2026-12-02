@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from 'react';
 import HiringPipeline from './HiringPipeline';
 import JobImage from './JobImage';
+import CandidateSteps from './CandidateSteps';
 import FairnessReport from './FairnessReport';
 import { fmt, revealOnOpen } from '../services/format';
 import {
@@ -34,6 +35,7 @@ import {
   Loader2,
   MapPin,
   Pencil,
+  ListChecks,
   Trash2,
   Plus,
   RefreshCw,
@@ -54,6 +56,9 @@ import { apiRequest } from '../services/api';
 //   for senior engineering roles, or communication for managerial roles).
 // - Total must sum to 100% for mathematical consistency.
 // -----------------------------------------------------------------------------------------
+// Multi-Source Technical Skills Matrix: rows shown before "See more"
+const SKILL_MATRIX_PREVIEW = 3;
+
 const DEFAULT_WEIGHTS = {
   technical_skills: 20,
   experience: 15,
@@ -75,6 +80,7 @@ export default function RecruiterDashboard({
   onUpdateJob,
   onDeleteJob,
   onUpdateApplicationStatus,
+  onApplicationUpdated,
 }) {
   const emptyJob = {
     title: '',
@@ -117,6 +123,7 @@ export default function RecruiterDashboard({
   const [actionMessage, setActionMessage] = useState('');
   const [pipelineJobId, setPipelineJobId] = useState(null); // job whose hiring pipeline board is open
   const [jobToDelete, setJobToDelete] = useState(null); // job waiting for delete confirmation
+  const [stepsId, setStepsId] = useState(null); // application whose selection steps are open
   const [deletingJob, setDeletingJob] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [showFairness, setShowFairness] = useState(false); // all-jobs fairness report
@@ -524,6 +531,14 @@ export default function RecruiterDashboard({
                         {application.status}
                       </span>
                       <button
+                        type="button"
+                        onClick={() => setStepsId(application.id)}
+                        className="flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white"
+                      >
+                        <ListChecks size={15} />
+                        Selection steps
+                      </button>
+                      <button
                         onClick={() => setExpandedId(expanded ? null : application.id)}
                         className="flex items-center gap-1 rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-50"
                       >
@@ -531,6 +546,7 @@ export default function RecruiterDashboard({
                         {expanded ? 'Hide Details' : 'Review Details'}
                       </button>
                     </div>
+                    {stepsId === application.id && <CandidateSteps application={application} onClose={() => setStepsId(null)} onChanged={onApplicationUpdated} />}
                   </div>
 
                   {expanded && (
@@ -694,7 +710,7 @@ export default function RecruiterDashboard({
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
-                                {(showAllCandidateSkillMatrix ? candidateSkillMatrix : candidateSkillMatrix.slice(0, 32)).map((item, idx) => (
+                                {(showAllCandidateSkillMatrix ? candidateSkillMatrix : candidateSkillMatrix.slice(0, SKILL_MATRIX_PREVIEW)).map((item, idx) => (
                                   <tr key={idx} className="hover:bg-slate-50/50">
                                     <td className="p-2.5 font-bold text-slate-900">{item.skill}</td>
                                     <td className="p-2.5">
@@ -754,13 +770,13 @@ export default function RecruiterDashboard({
                                 ))}
                               </tbody>
                             </table>
-                            {candidateSkillMatrix.length > 32 && (
+                            {candidateSkillMatrix.length > SKILL_MATRIX_PREVIEW && (
                               <button
                                 type="button"
                                 onClick={() => setShowAllCandidateSkillMatrix((current) => !current)}
                                 className="mt-3 w-full rounded-lg border border-indigo-200 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50"
                               >
-                                {showAllCandidateSkillMatrix ? 'Show less' : `See more (${candidateSkillMatrix.length - 32})`}
+                                {showAllCandidateSkillMatrix ? 'Show less' : `See more (${candidateSkillMatrix.length - SKILL_MATRIX_PREVIEW})`}
                               </button>
                             )}
                           </div>

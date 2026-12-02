@@ -285,8 +285,12 @@ def ensure_database():
 
 
 @app.on_event("startup")
-def startup_database():
+async def startup_database():
     ensure_database()
+    # Interview reminders (15 minutes before and at the start time). Set MEETING_REMINDERS=false to disable.
+    if os.getenv("MEETING_REMINDERS", "true").strip().lower() != "false":
+        from hiring_pipeline import reminder_loop
+        asyncio.create_task(reminder_loop())
 
 
 @app.get("/api/health")
@@ -1568,6 +1572,23 @@ def set_application_status(application_id: str, payload: DocumentPayload, token:
     if not updated:
         raise HTTPException(status_code=404, detail="Application not found.")
     return public_document(updated)
+
+
+class DeleteAccountRequest(BaseModel):
+    confirm: str = ""
+
+
+@app.post("/api/account/delete")
+def delete_my_account(payload: DeleteAccountRequest, token: str, request: Request):
+    """Permanently delete the signed-in user's account and all their data."""
+    user = require_session(token)
+    enforce_rate_limit("account-delete", user["id"], limit=5, window_seconds=600)
+    if payload.confirm.strip() != "DELETE":
+        raise HTTPException(status_code=422, detail='Type DELETE to confirm that you want to permanently delete your account.')
+    from account_deletion import delete_account
+    from hiring_pipeline import notify
+    deleted = delete_account(db, user, UPLOADS_DIR, notify=notify)
+    return {"deleted": True, "records_removed": deleted}
 
 
 @app.delete("/api/session")

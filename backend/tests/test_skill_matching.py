@@ -49,7 +49,7 @@ class EvidenceWeightingTests(unittest.TestCase):
         self.assertEqual(by_skill["Java"]["evidence_strength"], "NONE")       # JavaScript is not Java
         expected = (CREDIT_VERIFIED + CREDIT_DEMONSTRATED + CREDIT_CLAIMED + 0) / 4 * 30
         self.assertAlmostEqual(result["score_breakdown"]["technical_skills"]["score"], round(expected, 1), places=1)
-        self.assertEqual(result["skill_gaps"], ["java"])
+        self.assertEqual(result["skill_gaps"], ["Java"])  # shown as written in the job
 
     def test_unverified_github_gives_no_verified_credit(self):
         candidate = {**self.CANDIDATE, "github": {"verification_status": "failed", "detected_skills": ["Python"]}}

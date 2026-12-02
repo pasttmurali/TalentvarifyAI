@@ -55,6 +55,43 @@ QUESTION_BANK = [
 ]
 
 
+INTEGRITY_EVENTS = {"tab_hidden", "window_blur", "copy_attempt", "paste_attempt", "fullscreen_exit"}
+
+
+def integrity_summary(attempt):
+    """Counts of suspicious events during a test attempt, for the recruiter."""
+    if not attempt:
+        return None
+    events = attempt.get("integrity") or {}
+    away_seconds = round(float(events.get("away_ms", 0)) / 1000)
+    left = int(events.get("tab_hidden", 0)) + int(events.get("window_blur", 0))
+    copies = int(events.get("copy_attempt", 0)) + int(events.get("paste_attempt", 0))
+    flagged = left >= 3 or away_seconds >= 60 or copies >= 3
+    return {"left_test": left, "away_seconds": away_seconds, "copy_paste_attempts": copies,
+            "fullscreen_exits": int(events.get("fullscreen_exit", 0)), "flagged": flagged}
+
+
+# Times in emails are shown in the company's local time zone (default Sri Lanka).
+APP_TIMEZONE = os.getenv("APP_TIMEZONE", "Asia/Colombo").strip() or "Asia/Colombo"
+_FIXED_ZONES = {"Asia/Colombo": (timedelta(hours=5, minutes=30), "Sri Lanka time")}
+
+
+def local_time_text(value):
+    """'05 Dec 2026, 10:30 AM (Sri Lanka time)' for an ISO string or datetime stored in UTC."""
+    when = datetime.fromisoformat(str(value).replace("Z", "+00:00")) if not isinstance(value, datetime) else value
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+        local, label = when.astimezone(ZoneInfo(APP_TIMEZONE)), APP_TIMEZONE.split("/")[-1].replace("_", " ") + " time"
+        if APP_TIMEZONE in _FIXED_ZONES:
+            label = _FIXED_ZONES[APP_TIMEZONE][1]
+    except Exception:          # no time-zone database installed (e.g. Windows without tzdata)
+        offset, label = _FIXED_ZONES.get(APP_TIMEZONE, (timedelta(0), "UTC"))
+        local = when.astimezone(timezone(offset))
+    return f"{local.strftime('%d %b %Y, %I:%M %p')} ({label})"
+
+
 def _now():
     return datetime.now(timezone.utc)
 
@@ -104,6 +141,15 @@ def current_stage(application, job):
     stages = job_pipeline(job)["stages"]
     if status in stages or status == REJECTED:
         return status
+    # Statuses from the older Select / Shortlist / Reject buttons, mapped onto the pipeline
+    legacy = status.casefold()
+    if legacy in {"shortlisted", "shortlist"}:
+        screen = next((i for i, s in enumerate(stages) if stage_kind(s) == "screening"), 0)
+        return stages[min(screen + 1, len(stages) - 1)]
+    if legacy in {"selected", "hired"}:
+        return next((s for s in stages if stage_kind(s) == "hired"), stages[-1])
+    if legacy in {"reject", "rejected", "not selected"}:
+        return REJECTED
     return stages[0]
 
 
@@ -187,7 +233,9 @@ def move_to_stage(application, job, stage, actor_id, note="", notify_candidate=T
         elif stage_kind(stage) == "offer":
             body = f"Congratulations! You reached the offer stage for {job.get('title')}."
         else:
-            body = f"Your application for {job.get('title')} moved to: {stage}."
+            body = (f"Congratulations! You have been hired as {job.get('title')} at {job.get('company')}. "
+                    "Welcome to the team! The company will contact you about your start date and onboarding."
+                    if stage_kind(stage) == "hired" else f"Your application for {job.get('title')} moved to: {stage}.")
         notify(application["userId"], title, body, application["id"])
     return db.applications.find_one({"id": application["id"]})
 
@@ -214,6 +262,59 @@ def on_application_created(application_id):
     if job.get("recruiterId"):
         notify(job["recruiterId"], f"New applicant for {job.get('title')}",
                f"{(application.get('candidateSnapshot') or {}).get('name') or 'A candidate'} applied with a {score:g}% match.", application_id, email=False)
+
+
+# ------------------------------------------------------------------------------------------
+# Meeting reminders: 15 minutes before and at the start time, to candidate and recruiter
+# ------------------------------------------------------------------------------------------
+REMINDERS = (("reminder_15_sent", timedelta(minutes=15), "starts in 15 minutes"),
+             ("reminder_start_sent", timedelta(0), "is starting now"))
+REMINDER_GRACE = timedelta(minutes=10)   # don't send reminders for meetings that started long ago
+
+
+def send_due_reminders(now=None):
+    """Send reminders that are due. Each reminder is claimed atomically (flag set before sending),
+    so it is sent once even if several server processes run this at the same time."""
+    now = now or _now()
+    sent = 0
+    for item in db.interview_schedules.find({"status": "scheduled", "reminder_start_sent": {"$ne": True}}):
+        try:
+            start = datetime.fromisoformat(str(item["scheduled_at"]).replace("Z", "+00:00"))
+        except (KeyError, ValueError):
+            continue
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        for flag, before, phrase in REMINDERS:
+            due_at = start - before
+            if item.get(flag) or now < due_at or now > start + REMINDER_GRACE:
+                continue
+            claimed = db.interview_schedules.find_one_and_update({"id": item["id"], flag: {"$ne": True}}, {"$set": {flag: True}})
+            if not claimed:
+                continue                         # another process sent it
+            job = db.jobs.find_one({"id": item.get("job_id")}, {"title": 1, "company": 1}) or {}
+            where = item.get("meeting_link") or item.get("location") or "see your dashboard"
+            time_text = local_time_text(start)
+            candidate = db.users.find_one({"id": item.get("candidate_id")}, {"name": 1}) or {}
+            notify(item.get("candidate_id"), f"Interview {phrase}: {job.get('title', '')}",
+                   f"Your {item.get('stage', 'interview')} for {job.get('title')} at {job.get('company')} {phrase} ({time_text}). Join: {where}",
+                   item.get("application_id"))
+            if item.get("created_by"):
+                notify(item["created_by"], f"Interview {phrase}: {candidate.get('name') or 'candidate'}",
+                       f"{item.get('stage', 'Interview')} with {candidate.get('name') or 'the candidate'} for {job.get('title')} {phrase} ({time_text}). Join: {where}",
+                       item.get("application_id"))
+            sent += 1
+    return sent
+
+
+async def reminder_loop(interval_seconds=60):
+    """Background task started with the app: checks for due reminders every minute."""
+    import asyncio
+    while True:
+        try:
+            await asyncio.to_thread(send_due_reminders)
+        except Exception:
+            pass                                 # a failed check must never stop the loop
+        await asyncio.sleep(interval_seconds)
 
 
 # ------------------------------------------------------------------------------------------
@@ -270,7 +371,8 @@ def build_pipeline_router(require_session, generate_json=None):
                 "headline": snapshot.get("headline") or candidate.get("headline") or "",
                 "score": application.get("score"), "stage": current_stage(application, job),
                 "appliedAt": application.get("appliedAt"),
-                "assessment": {"status": "submitted", "score": attempt.get("score_percentage"), "passed": attempt.get("passed")} if attempt and attempt.get("submitted_at")
+                "assessment": {"status": "submitted", "score": attempt.get("score_percentage"), "passed": attempt.get("passed"),
+                               "integrity": integrity_summary(attempt)} if attempt and attempt.get("submitted_at")
                               else ({"status": "in_progress"} if attempt else None),
                 "nextInterview": _clean(schedule),
                 "offer": application.get("offer"),
@@ -341,8 +443,14 @@ def build_pipeline_router(require_session, generate_json=None):
             pass_mark = int(payload.get("pass_mark") or 60)
         except (TypeError, ValueError):
             raise HTTPException(422, "Duration and pass mark must be numbers.")
+        try:
+            per_candidate = int(payload.get("questions_per_candidate") or 0)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Questions per candidate must be a number.")
+        per_candidate = per_candidate if 0 < per_candidate < len(questions) else 0   # 0 = everyone gets all questions
         assessment = {"questions": questions, "duration_minutes": max(5, min(180, duration)),
-                      "pass_mark": max(0, min(100, pass_mark)), "updated_at": _now().isoformat()}
+                      "pass_mark": max(0, min(100, pass_mark)), "questions_per_candidate": per_candidate,
+                      "updated_at": _now().isoformat()}
         db.jobs.update_one({"id": job["id"]}, {"$set": {"assessment": assessment}})
         audit(db, "assessment_saved", user["id"], "job", job["id"], {"questions": len(questions)})
         return assessment
@@ -394,7 +502,7 @@ def build_pipeline_router(require_session, generate_json=None):
         audit(db, "interview_scheduled", user["id"], "application", application_id, {"schedule_id": item["id"]})
         place = link or item["location"] or "details to follow"
         notify(application["userId"], f"Interview scheduled: {job.get('title')}",
-               f"Your {stage} for {job.get('title')} at {job.get('company')} is on {when.strftime('%d %b %Y, %H:%M UTC')} ({item['duration_minutes']} min). Where: {place}.",
+               f"Your {stage} for {job.get('title')} at {job.get('company')} is on {local_time_text(when)} ({item['duration_minutes']} min). Join: {place}.",
                application_id)
         return _clean(item)
 
@@ -407,7 +515,7 @@ def build_pipeline_router(require_session, generate_json=None):
         application, job = recruiter_application(user, item["application_id"])
         db.interview_schedules.update_one({"id": schedule_id}, {"$set": {"status": "cancelled"}})
         notify(application["userId"], f"Interview cancelled: {job.get('title')}",
-               f"Your interview on {item['scheduled_at'][:16].replace('T', ' ')} UTC was cancelled. The recruiter will share a new time.", application["id"])
+               f"Your interview on {local_time_text(item['scheduled_at'])} was cancelled. The recruiter will share a new time.", application["id"])
         return {"cancelled": True}
 
     @router.post("/applications/{application_id}/interview-questions")
@@ -485,7 +593,9 @@ def build_pipeline_router(require_session, generate_json=None):
                     "pass_mark": assessment.get("pass_mark", 60),
                     "attempt": {"started_at": attempt.get("started_at").isoformat() if isinstance(attempt.get("started_at"), datetime) else attempt.get("started_at"),
                                 "submitted": bool(attempt.get("submitted_at")), "score": attempt.get("score_percentage"),
-                                "passed": attempt.get("passed")} if attempt else None}
+                                "passed": attempt.get("passed"),
+                                "integrity": integrity_summary(attempt) if user["role"] == "recruiter" else None} if attempt else None,
+                    "questions_per_candidate": assessment.get("questions_per_candidate") or 0}
         return {"application_id": application_id, "job": {"title": job.get("title"), "company": job.get("company")},
                 "stages": pipeline["stages"], "current_stage": stage, "current_kind": stage_kind(stage),
                 "history": application.get("stageHistory") or [], "schedules": schedules, "assessment": test,
@@ -507,13 +617,28 @@ def build_pipeline_router(require_session, generate_json=None):
             raise HTTPException(409, "You have already submitted this test.")
         if not attempt:
             started = _now()
+            # Every candidate gets their own random selection and order of questions, and shuffled
+            # answer options, so answers cannot simply be shared between candidates.
+            pool = list(assessment["questions"])
+            count = int(assessment.get("questions_per_candidate") or 0)
+            chosen = random.sample(pool, count) if 0 < count < len(pool) else random.sample(pool, len(pool))
+            option_order = {q["id"]: random.sample(range(len(q["options"])), len(q["options"])) for q in chosen}
             attempt = {"id": identifier(), "application_id": application_id, "candidate_id": user["id"], "job_id": job["id"],
                        "started_at": started, "deadline": started + timedelta(minutes=int(assessment.get("duration_minutes", 30))),
-                       "question_ids": [q["id"] for q in assessment["questions"]]}
+                       "question_ids": [q["id"] for q in chosen], "option_order": option_order,
+                       "integrity": {"tab_hidden": 0, "window_blur": 0, "copy_attempt": 0, "paste_attempt": 0, "fullscreen_exit": 0, "away_ms": 0}}
             db.assessment_attempts.insert_one(attempt)
         deadline = attempt["deadline"] if attempt["deadline"].tzinfo else attempt["deadline"].replace(tzinfo=timezone.utc)
-        questions = [{"id": q["id"], "question": q["question"], "options": q["options"], "topic": q.get("topic")}
-                     for q in assessment["questions"] if q["id"] in attempt["question_ids"]]  # never send answers
+        by_id = {q["id"]: q for q in assessment["questions"]}
+        order = attempt.get("option_order") or {}
+        questions = []
+        for qid in attempt["question_ids"]:          # attempt order = this candidate's shuffled order
+            q = by_id.get(qid)
+            if not q:
+                continue
+            perm = order.get(qid) or list(range(len(q["options"])))
+            questions.append({"id": qid, "question": q["question"], "options": [q["options"][i] for i in perm],
+                              "topic": q.get("topic")})            # never send answers
         return {"attempt_id": attempt["id"], "deadline": deadline.isoformat(),
                 "seconds_left": max(0, int((deadline - _now()).total_seconds())), "questions": questions}
 
@@ -533,7 +658,20 @@ def build_pipeline_router(require_session, generate_json=None):
         deadline = attempt["deadline"] if attempt["deadline"].tzinfo else attempt["deadline"].replace(tzinfo=timezone.utc)
         late = _now() > deadline + timedelta(seconds=30)   # small grace for network delay
         key = {q["id"]: q["answer_index"] for q in assessment.get("questions", []) if q["id"] in attempt["question_ids"]}
-        correct = 0 if late else sum(1 for qid, answer in key.items() if str(answers.get(qid)) == str(answer))
+        order = attempt.get("option_order") or {}
+
+        def original_option(qid, shown_index):
+            """The candidate answers by the position they saw; convert it back to the original option."""
+            try:
+                shown_index = int(shown_index)
+            except (TypeError, ValueError):
+                return None
+            perm = order.get(qid)
+            if not perm:
+                return shown_index
+            return perm[shown_index] if 0 <= shown_index < len(perm) else None
+
+        correct = 0 if late else sum(1 for qid, answer in key.items() if original_option(qid, answers.get(qid)) == answer)
         percentage = round(correct / len(key) * 100, 1) if key else 0
         passed = percentage >= float(assessment.get("pass_mark", 60))
         db.assessment_attempts.update_one({"id": attempt["id"]}, {"$set": {"submitted_at": _now(), "answers": {k: answers.get(k) for k in key},
@@ -548,6 +686,26 @@ def build_pipeline_router(require_session, generate_json=None):
             notify(job["recruiterId"], f"Test submitted: {job.get('title')}",
                    f"A candidate scored {percentage:g}% ({'passed' if passed else 'below pass mark'}).", application_id, email=False)
         return {"score": percentage, "correct": correct, "total": len(key), "passed": passed, "late": late}
+
+    @router.post("/applications/{application_id}/assessment/event")
+    def assessment_event(application_id: str, payload: dict, token: str):
+        """Record a test-integrity event (left the tab, copy attempt, ...) while the test is in progress."""
+        user = require_session(token)
+        if user["role"] != "candidate":
+            raise HTTPException(403, "Only the candidate's test can report events.")
+        get_application(user, application_id)
+        event = str(payload.get("type") or "")
+        if event not in INTEGRITY_EVENTS:
+            raise HTTPException(422, "Unknown event.")
+        attempt = latest_attempt(application_id)
+        if not attempt or attempt.get("submitted_at"):
+            return {"recorded": False}
+        try:
+            away_ms = max(0, min(int(payload.get("duration_ms") or 0), 30 * 60 * 1000))
+        except (TypeError, ValueError):
+            away_ms = 0
+        db.assessment_attempts.update_one({"id": attempt["id"]}, {"$inc": {f"integrity.{event}": 1, "integrity.away_ms": away_ms}})
+        return {"recorded": True}
 
     @router.post("/applications/{application_id}/offer/respond")
     def respond_offer(application_id: str, payload: dict, token: str):

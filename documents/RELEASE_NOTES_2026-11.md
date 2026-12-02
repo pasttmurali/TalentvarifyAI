@@ -1,5 +1,7 @@
 # Release Notes: November 2026
 
+> Later changes: see [RELEASE_NOTES_2026-12.md](RELEASE_NOTES_2026-12.md).
+
 This release adds a new look, new public pages, an AI assistant, security fixes, one official
 scoring system and a full hiring pipeline. Details of the pipeline are in
 [HIRING_PIPELINE.md](HIRING_PIPELINE.md).

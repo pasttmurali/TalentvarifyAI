@@ -16,19 +16,30 @@ function formatWhen(iso) {
 
 /* ------------------------------- Online test runner ------------------------------- */
 function TestRunner({ applicationId, onClose, onSubmitted }) {
+  const [started, setStarted] = useState(false);          // rules screen first, then the test
   const [test, setTest] = useState(null);
   const [answers, setAnswers] = useState({});
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [warnings, setWarnings] = useState(0);
+  const [warning, setWarning] = useState('');
   const submittedRef = useRef(false);
+  const awaySince = useRef(null);
 
-  useEffect(() => {
+  // Report an integrity event to the server (best effort, never blocks the test)
+  const report = (type, durationMs = 0) => {
+    apiRequest(`/api/applications/${applicationId}/assessment/event`, { method: 'POST', body: JSON.stringify({ type, duration_ms: durationMs }) }).catch(() => {});
+  };
+  const warn = (message) => { setWarnings((n) => n + 1); setWarning(message); window.setTimeout(() => setWarning(''), 5000); };
+
+  const begin = () => {
+    setStarted(true);
     apiRequest(`/api/applications/${applicationId}/assessment/start`, { method: 'POST' })
       .then((data) => { setTest(data); setSecondsLeft(data.seconds_left); })
       .catch((e) => setError(e.message));
-  }, [applicationId]);
+  };
 
   const submit = async () => {
     if (submittedRef.current) return;
@@ -46,6 +57,45 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
   }, [test, result]);
   useEffect(() => { if (test && !result && secondsLeft === 0) submit(); }, [secondsLeft]); // auto-submit when time is up
 
+  // Integrity monitoring while the test is running: leaving the tab/window, copy and paste
+  useEffect(() => {
+    if (!test || result) return undefined;
+    const onVisibility = () => {
+      if (document.hidden) { awaySince.current = Date.now(); return; }
+      const away = awaySince.current ? Date.now() - awaySince.current : 0;
+      awaySince.current = null;
+      report('tab_hidden', away);
+      warn(`You left the test tab (${Math.round(away / 1000)}s). This is recorded and shown to the recruiter.`);
+    };
+    const onBlur = () => { if (!document.hidden) { awaySince.current = Date.now(); } };
+    const onFocus = () => {
+      if (document.hidden || !awaySince.current) return;
+      const away = Date.now() - awaySince.current;
+      awaySince.current = null;
+      if (away > 1500) { report('window_blur', away); warn(`You switched to another window (${Math.round(away / 1000)}s). This is recorded.`); }
+    };
+    const block = (type) => (event) => { event.preventDefault(); report(type); warn('Copying and pasting is disabled during the test.'); };
+    const onCopy = block('copy_attempt');
+    const onPaste = block('paste_attempt');
+    const onContext = (event) => event.preventDefault();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('copy', onCopy);
+    document.addEventListener('cut', onCopy);
+    document.addEventListener('paste', onPaste);
+    document.addEventListener('contextmenu', onContext);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('copy', onCopy);
+      document.removeEventListener('cut', onCopy);
+      document.removeEventListener('paste', onPaste);
+      document.removeEventListener('contextmenu', onContext);
+    };
+  }, [test, result]);
+
   const answered = Object.keys(answers).length;
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const ss = String(secondsLeft % 60).padStart(2, '0');
@@ -54,13 +104,35 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-50" role="dialog" aria-modal="true" aria-label="Online assessment">
       <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
         <p className="flex-1 font-extrabold text-slate-900">Online assessment</p>
+        {test && !result && warnings > 0 && <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-800">⚠ {warnings} warning{warnings > 1 ? 's' : ''}</span>}
         {test && !result && <span className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-bold ${secondsLeft < 60 ? 'bg-red-100 text-red-700' : 'bg-blue-50 text-blue-800'}`}><Timer size={16} /> {mm}:{ss}</span>}
-        {(result || error) && <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close"><X size={20} /></button>}
+        {(!started || result || error) && <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close"><X size={20} /></button>}
       </header>
+      {warning && <div className="bg-amber-500 px-4 py-2 text-center text-sm font-bold text-white" role="alert">{warning}</div>}
       <main className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto max-w-3xl">
           {error && <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">{error}</p>}
-          {!test && !error && <p className="flex items-center gap-2 text-slate-500"><Loader2 className="animate-spin" size={18} /> Opening your test...</p>}
+
+          {/* Rules shown before the timer starts */}
+          {!started && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
+              <h3 className="text-xl font-extrabold text-slate-900">Before you start</h3>
+              <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-6 text-slate-700">
+                <li>The timer starts as soon as you click <strong>Start test</strong> and keeps running even if you close or refresh the page.</li>
+                <li>The test is submitted automatically when time runs out. You can take it <strong>only once</strong>.</li>
+                <li><strong>Stay on this tab.</strong> Switching to another tab, window or app is recorded and shown to the recruiter.</li>
+                <li>Copying, pasting and right-click are disabled during the test.</li>
+                <li>Your questions and answer options are in a random order, different from other candidates.</li>
+                <li>Answer on your own. In the interview you may be asked to explain your answers.</li>
+              </ul>
+              <div className="mt-6 flex flex-wrap gap-2">
+                <button type="button" onClick={begin} className="rounded-xl bg-blue-600 px-6 py-3 font-bold text-white">I understand · Start test</button>
+                <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-6 py-3 font-bold text-slate-700 hover:bg-slate-50">Not now</button>
+              </div>
+            </div>
+          )}
+
+          {started && !test && !error && <p className="flex items-center gap-2 text-slate-500"><Loader2 className="animate-spin" size={18} /> Opening your test...</p>}
           {result && (
             <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
               {result.passed ? <CheckCircle2 size={48} className="mx-auto text-emerald-500" /> : <XCircle size={48} className="mx-auto text-amber-500" />}
@@ -71,7 +143,7 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
             </div>
           )}
           {test && !result && (
-            <>
+            <div className="select-none">
               <p className="mb-4 text-sm text-slate-500">Answer all questions, then submit. The test submits automatically when the timer reaches zero. {answered}/{test.questions.length} answered.</p>
               <ol className="space-y-4">
                 {test.questions.map((q, i) => (
@@ -89,7 +161,7 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
                 ))}
               </ol>
               <button type="button" onClick={submit} disabled={submitting} className="mt-6 w-full rounded-xl bg-blue-600 px-6 py-3.5 font-bold text-white disabled:opacity-60">{submitting ? 'Submitting...' : `Submit test (${answered}/${test.questions.length} answered)`}</button>
-            </>
+            </div>
           )}
         </div>
       </main>

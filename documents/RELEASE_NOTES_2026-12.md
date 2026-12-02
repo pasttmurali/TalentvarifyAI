@@ -1,0 +1,154 @@
+# Release Notes: December 2026
+
+These changes were made after the November release (commit `2783fe5`, 27 Nov 2026). Earlier changes
+are in [RELEASE_NOTES_2026-11.md](RELEASE_NOTES_2026-11.md). The hiring process is documented in
+[HIRING_PIPELINE.md](HIRING_PIPELINE.md).
+
+## 1. Recruiter: hiring process
+
+### Selection steps (full screen)
+- A **Selection steps** button on every applicant card opens a full-screen view of that
+  candidate's hiring rounds (Applied → Screening → Online Assessment → Interviews → Offer → Hired).
+- Every round can be done from this view:
+  - move the candidate forward, which sends them an email;
+  - create the online test;
+  - schedule meetings with a link, which sends them an email;
+  - see suggested interview questions;
+  - record interview results (1–5 ratings and notes, which count toward Structured Interview);
+  - send an offer;
+  - reject with feedback.
+- The view is rendered into `<body>` (React portal), so card styling can never trap it.
+- File: `frontend/src/components/CandidateSteps.jsx`. Details: HIRING_PIPELINE.md §2.5.
+- The older *Select / Shortlist / Reject* buttons in Review Details are kept. Their statuses are
+  mapped onto pipeline rounds (`hiring_pipeline.current_stage`).
+
+### Meeting links
+- The Schedule interview form has a **Create link** button that makes a free **Jitsi Meet** room
+  instantly. It needs no account or API key, and the room name contains a random part.
+- Shortcut buttons open **Google Meet**, **Zoom** and **Teams** to create a meeting and paste the link.
+- Automatic Google Meet or Zoom link creation would need Google Calendar API or Zoom Server-to-Server
+  OAuth credentials. This is not implemented.
+
+### Online test: integrity (anti-cheating)
+- Each candidate gets questions in a **random order** with **shuffled answer options**.
+  Optionally, each candidate gets a random subset of the questions (*Questions per candidate*).
+- Leaving the tab or window and copy/paste attempts are recorded. Copy, paste and right-click are
+  blocked. Candidates see the rules before the timer starts and a warning bar each time they leave.
+- Recruiters see *No warnings*, *Minor warnings* or **⚠ Possible outside help** next to the score,
+  and a **⚠ Test integrity** badge on the pipeline card.
+- New endpoint: `POST /api/applications/{id}/assessment/event`.
+- Details: HIRING_PIPELINE.md §2.3.
+
+### Jobs
+- **Delete job.** A bin button on each job card opens a confirmation that shows how many
+  applications will be deleted. The delete also removes those applications' tests, schedules,
+  evaluations, interviews, overrides, decisions and notifications.
+- **Default job image.** Jobs without a photo, or with a broken image link, show a branded
+  placeholder (`JobImage.jsx`) on all job lists.
+- The **Mismatch** box was removed from applicant cards. Only **AI match** is shown, because
+  mismatch is simply 100 − AI match.
+- The Multi-Source Technical Skills Matrix shows **3 rows** and then **See more**
+  (`SKILL_MATRIX_PREVIEW`).
+
+### Display
+- Scores are shown with at most one decimal (`fmt`), so 35.099999999999994 is shown as 35.1.
+- The "Effective" score is shown out of its real maximum (for example *45.4/70 (64.9%)*).
+- Skill names are shown as written in the job, for example "FastAPI" rather than "fastapi". The
+  backend returns the original labels, and `skillLabel` fixes older stored data.
+
+### Emails
+- Every move between rounds emails the candidate and sends an in-app notification. So do meetings
+  being scheduled or cancelled, offers, and rejections (with improvement tips).
+- **Interview times in emails** are shown in local time, for example
+  *05 Dec 2026, 10:30 AM (Sri Lanka time)*, instead of UTC. The zone is set with
+  `APP_TIMEZONE` (default `Asia/Colombo`). Servers without a time-zone database fall back to a
+  fixed UTC+05:30 offset.
+- **Hired** sends a congratulations email instead of "moved to: Hired".
+- **Interview reminders.** The **candidate and the recruiter** both get an email and an in-app
+  alert **15 minutes before** each scheduled meeting and again **at the start time**. Each alert
+  includes the local time and the meeting link.
+  - A background task (`hiring_pipeline.reminder_loop`) checks every minute.
+  - Each reminder is claimed atomically, so it is sent once even with several server processes.
+  - Cancelled meetings, and meetings that started more than 10 minutes ago, are skipped.
+  - Turn the reminders off with `MEETING_REMINDERS=false`.
+- **Pop-up alerts.** The notification bell checks every 30 seconds. New notifications pop up at
+  the top right; interview alerts include a **Join meeting** button.
+- When an email fails (SMTP error), the step change still succeeds and the in-app notification is
+  still shown. Emails can land in Spam or Promotions.
+
+## 2. Candidate
+- **CV review screen.** After a CV is uploaded, the extracted name, headline, contact details,
+  experience years, links and skills are shown for checking before they are saved
+  (`CvReviewModal.jsx`). Wrong skills can be removed and missing ones added. *Don't update my
+  profile* keeps the profile unchanged.
+- **Scanned / designed PDF CVs.** PDFs with fewer than 80 words or 400 characters of text are now
+  also sent to Gemini as a document (vision), so image-based CVs are read.
+- **No old login details pre-filled.** The sign-in email and password fields stay read-only
+  until clicked, so the browser no longer fills in previously used details. Users see the
+  placeholders *Enter your email address* and *Enter your password*. The browser's password manager
+  can still be used after clicking a field.
+- **Online test rules screen.** A *Before you start* screen appears before the timer starts.
+
+## 3. Accounts and sign-in
+- **Delete account.** At the bottom of the Profile page, the user types `DELETE` to confirm.
+  Permanently removed:
+  - the user, sessions, notifications and OTP records;
+  - feedback sent with their email, and audit-log entries about them;
+  - uploaded files;
+  - for **candidates**: profile, CV, skills, experience, education, projects, certifications,
+    languages, GitHub/LinkedIn/portfolio evidence, analysis runs, and every application with
+    everything recorded for it;
+  - for **recruiters**: all their jobs, every application to those jobs with everything recorded
+    for them, and job images. Applicants are told the job was closed.
+
+  Endpoint: `POST /api/account/delete`. File: `backend/account_deletion.py`. A live test
+  confirmed that no records were left in any collection and other users were not affected.
+- **Google sign-in.**
+  - Returning users sign in directly. No role is asked; their existing role is used.
+  - A wrong role no longer sends them to *Create account*.
+  - On *Create account*, the Google button is always visible. If no role is chosen yet, Google
+    verifies the email first and then asks for Candidate or Recruiter.
+- **Sign out** is a clearly labelled red button in the header at all screen sizes.
+
+## 4. Layout and navigation
+- **Popups and full-screen panels** now open over the whole screen. Previously they could appear
+  at the bottom of long pages or inside a card. Cause: page and card animations left a
+  `transform` or `translate` value, which made the element the containing block for
+  `position: fixed` children. Animations now use `animation-fill-mode: backwards` and end with
+  `translate: none`.
+- **Inline panels** (Track progress, Review Details) scroll into view when they open
+  (`revealOnOpen`).
+- **Landing page navigation adapts to the window width:**
+
+  | Width | Navigation |
+  |---|---|
+  | ≥ 1280 px | All links shown |
+  | Medium | Links in a scrollable bar (mouse wheel, drag, ‹ › arrows); Sign in and Create account always fully visible |
+  | Mobile | ☰ menu |
+
+## 5. Security and validation (pre-production)
+Documented in RELEASE_NOTES_2026-11.md, under *Pre-production hardening*:
+- input cleaning: HTML, spam and duplicates;
+- mass-assignment fixes;
+- authentication rate limits;
+- image content checks;
+- security headers;
+- API docs disabled in production.
+
+## 6. Tests
+- **Backend:** 85 unit tests, all passing. New in this release: integrity rules, legacy-status
+  mapping and skill labels.
+- **Live end-to-end checks** against a running server, using temporary data that was deleted
+  afterwards:
+  - hiring pipeline: 24/24
+  - security and validation: 25/25
+  - account deletion: 16/16
+  - test integrity: 13/13
+- The UI was checked only by building the frontend. Each screen should be checked in a browser
+  before release.
+
+## 7. Before deploying
+- Delete the untracked file `backend/.env copy`. It may contain secrets and is not git-ignored.
+- On Render, set `GEMINI_API_KEY`, `GOOGLE_CLIENT_ID`, `MONGODB_URI`, `SMTP_*` and
+  `ENVIRONMENT=production`.
+- Restart the frontend dev server after changing `tailwind.config.js`.

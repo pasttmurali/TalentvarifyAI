@@ -8,7 +8,7 @@ import FairnessReport from './FairnessReport';
 
 const REJECTED = 'Rejected';
 
-function Modal({ title, onClose, children, wide = false }) {
+export function Modal({ title, onClose, children, wide = false }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <div className={`max-h-[92dvh] w-full overflow-y-auto rounded-2xl bg-white shadow-2xl ${wide ? 'max-w-3xl' : 'max-w-lg'}`} onClick={(e) => e.stopPropagation()}>
@@ -32,7 +32,7 @@ function jitsiLink(card) {
   return `https://meet.jit.si/TalentVerify-${name}-${random}`;
 }
 
-function ScheduleForm({ card, stages, token, onDone }) {
+export function ScheduleForm({ card, stages, token, onDone }) {
   const [form, setForm] = useState({ stage: stages.includes(card.stage) ? card.stage : stages.find((s) => /interview/i.test(s)) || card.stage, date: '', time: '10:00', duration_minutes: 45, meeting_link: '', interviewer: '', notes: '' });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -77,7 +77,7 @@ function ScheduleForm({ card, stages, token, onDone }) {
   );
 }
 
-function OfferForm({ card, job, onDone }) {
+export function OfferForm({ card, job, onDone }) {
   const [form, setForm] = useState({ position: job?.title || '', salary: '', currency: 'LKR', start_date: '', expires_on: '', notes: '' });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -107,7 +107,7 @@ function OfferForm({ card, job, onDone }) {
   );
 }
 
-function InterviewQuestions({ card }) {
+export function InterviewQuestions({ card }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -186,10 +186,11 @@ function StageSettings({ data, jobId, onSaved }) {
   );
 }
 
-function AssessmentBuilder({ data, jobId, onSaved }) {
+export function AssessmentBuilder({ data, jobId, onSaved }) {
   const [questions, setQuestions] = useState(data.assessment?.questions || []);
   const [duration, setDuration] = useState(data.assessment?.duration_minutes || 30);
   const [passMark, setPassMark] = useState(data.assessment?.pass_mark || 60);
+  const [perCandidate, setPerCandidate] = useState(data.assessment?.questions_per_candidate || '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const update = (i, patch) => setQuestions(questions.map((q, idx) => (idx === i ? { ...q, ...patch } : q)));
@@ -203,7 +204,7 @@ function AssessmentBuilder({ data, jobId, onSaved }) {
   };
   const save = async () => {
     try {
-      await apiRequest(`/api/jobs/${jobId}/assessment`, { method: 'PUT', body: JSON.stringify({ questions, duration_minutes: Number(duration), pass_mark: Number(passMark) }) });
+      await apiRequest(`/api/jobs/${jobId}/assessment`, { method: 'PUT', body: JSON.stringify({ questions, duration_minutes: Number(duration), pass_mark: Number(passMark), questions_per_candidate: Number(perCandidate) || 0 }) });
       setMsg('Online test saved.'); onSaved();
     } catch (err) { setMsg(err.message); }
   };
@@ -212,10 +213,14 @@ function AssessmentBuilder({ data, jobId, onSaved }) {
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm font-semibold text-slate-700">Time limit (min)<input type="number" min="5" max="180" value={duration} onChange={(e) => setDuration(e.target.value)} className={`${inputClass} mt-1 w-28`} /></label>
         <label className="text-sm font-semibold text-slate-700">Pass mark (%)<input type="number" min="0" max="100" value={passMark} onChange={(e) => setPassMark(e.target.value)} className={`${inputClass} mt-1 w-28`} /></label>
+        <label className="text-sm font-semibold text-slate-700" title="Each candidate gets this many random questions from the list. Leave empty to give everyone all questions.">Questions per candidate<input type="number" min="1" max={questions.length || 1} value={perCandidate} onChange={(e) => setPerCandidate(e.target.value)} placeholder="All" className={`${inputClass} mt-1 w-28`} /></label>
         <button type="button" onClick={generate} disabled={busy} className="flex items-center gap-2 rounded-xl border border-blue-200 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} Generate 10 questions</button>
         <button type="button" onClick={() => setQuestions([...questions, { question: '', options: ['', '', '', ''], answer_index: 0, topic: 'General' }])} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><Plus size={16} /> Add question</button>
       </div>
       {msg && <p className="mt-3 text-sm font-semibold text-blue-700">{msg}</p>}
+      <p className="mt-3 rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-slate-600">
+        Anti-cheating: every candidate gets the questions and answer options in a random order{Number(perCandidate) > 0 ? ` and ${perCandidate} random questions out of ${questions.length}` : ''}. Leaving the test tab, switching windows and copy/paste attempts are recorded and shown with the score. Tip: add more questions than you ask (for example 30 in the list, 10 per candidate) so candidates get different tests.
+      </p>
       <div className="mt-4 space-y-4">
         {questions.map((q, i) => (
           <div key={q.id || i} className="rounded-xl border border-slate-200 p-4">
@@ -326,6 +331,7 @@ export default function HiringPipeline({ jobId, onClose }) {
                           </div>
                           <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold">
                             {card.assessment?.status === 'submitted' && <span className={`rounded-full px-2 py-0.5 ${card.assessment.passed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>Test {card.assessment.score}%</span>}
+                            {card.assessment?.integrity?.flagged && <span className="rounded-full bg-red-50 px-2 py-0.5 text-red-700" title={`Left the test ${card.assessment.integrity.left_test}× (${card.assessment.integrity.away_seconds}s), copy/paste attempts ${card.assessment.integrity.copy_paste_attempts}`}>⚠ Test integrity</span>}
                             {card.assessment?.status === 'in_progress' && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">Test in progress</span>}
                             {card.nextInterview && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-700">📅 {new Date(card.nextInterview.scheduled_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>}
                             {card.offer && <span className="rounded-full bg-violet-50 px-2 py-0.5 text-violet-700">Offer {card.offer.status}</span>}

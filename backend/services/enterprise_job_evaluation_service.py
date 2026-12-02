@@ -288,6 +288,11 @@ def deterministic_evaluation(job, candidate):
             "score_percentage": int(round(value * 100)),
             "explanation": ("Verified by independent evidence." if key in verified_set else "Demonstrated in projects or work experience." if key in demonstrated_set
                             else "Listed on the profile only; verify in interview." if value > 0 else "No evidence found for this skill.")})
+    # Show skills exactly as the recruiter wrote them in the job ("FastAPI", not "fastapi")
+    labels = {}
+    for original in required:
+        labels.setdefault(_canon(original), original)
+    label = lambda key: labels.get(key, key)
     mandatory = []
     all_candidate_text = json.dumps(candidate, default=str).casefold()
     for requirement in job.get("must_have_requirements") or []:
@@ -298,8 +303,8 @@ def deterministic_evaluation(job, candidate):
             "reason": f"Evaluated as a mandatory {kind} requirement without converting missing data to failure."})
     return {"candidate_score": total, "maximum_score": 100, "match_percentage": total, "match_level": level,
         "evidence_confidence": confidence, "score_breakdown": output_breakdown, "mandatory_requirements": mandatory, "skill_analysis": skill_analysis,
-        "strongest_matches": sorted(matched)[:5], "skill_gaps": sorted(set(required_keys) - set(matched)), "experience_gaps": ([f"Needs {required_years:g} relevant years; has {candidate_years:.1f}."] if required_years and candidate_years < required_years else []),
-        "verification_gaps": ([] if not github_relevant or github_available else ["GitHub evidence unavailable or unverified"]), "candidate_strengths": sorted(matched)[:5],
+        "strongest_matches": [label(k) for k in sorted(matched)][:5], "skill_gaps": [label(k) for k in sorted(set(required_keys) - set(matched))], "experience_gaps": ([f"Needs {required_years:g} relevant years; has {candidate_years:.1f}."] if required_years and candidate_years < required_years else []),
+        "verification_gaps": ([] if not github_relevant or github_available else ["GitHub evidence unavailable or unverified"]), "candidate_strengths": [label(k) for k in sorted(matched)][:5],
         "concerns": [], "recommendation": {"decision": "HIGHLY_RECOMMENDED" if total >= 90 else "RECOMMENDED" if total >= 75 else "CONSIDER" if total >= 55 else "MANUAL_REVIEW" if confidence < 60 else "NOT_RECOMMENDED", "reason": f"Job-specific evidence score is {total}/100 with {confidence}% evidence confidence."}}
 
 

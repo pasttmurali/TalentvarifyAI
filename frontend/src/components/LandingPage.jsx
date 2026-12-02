@@ -1,8 +1,8 @@
 // STEP 1: Import React hooks and icons from Lucide
 // - useMemo: Performance hook that memoizes the filtered jobs array so it only re-computes when query or jobs change
 // - useState: Local component state hook for the search query input
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Briefcase, CheckCircle2, ChevronDown, ChevronUp, Home, LogIn, Mail, MapPin, Menu, MessageCircle, Phone, Search, ShieldCheck, Sparkles, Star, UserPlus, Users, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Briefcase, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Home, LogIn, Mail, MapPin, Menu, MessageCircle, Phone, Search, ShieldCheck, Sparkles, Star, UserPlus, Users, X } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import JobImage from './JobImage';
 import { AboutSection, ContactSection, FeedbackSection, WhatsAppFab, CONTACT } from './AboutContactSections';
@@ -69,6 +69,49 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  // Scrollable link bar: mouse wheel, drag and arrow buttons move it sideways on medium screens
+  const navScroller = useRef(null);
+  const drag = useRef(null);
+  const [canScroll, setCanScroll] = useState({ left: false, right: false });
+  const updateArrows = () => {
+    const el = navScroller.current;
+    if (!el) return;
+    setCanScroll({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  };
+  const scrollNav = (direction) => navScroller.current?.scrollBy({ left: direction * 160, behavior: 'smooth' });
+  useEffect(() => {
+    const el = navScroller.current;
+    if (!el) return undefined;
+    const onWheel = (event) => {
+      if (el.scrollWidth <= el.clientWidth) return;               // nothing hidden: let the page scroll
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      event.preventDefault();
+      el.scrollLeft += delta;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('scroll', updateArrows, { passive: true });
+    window.addEventListener('resize', updateArrows);
+    updateArrows();
+    return () => { el.removeEventListener('wheel', onWheel); el.removeEventListener('scroll', updateArrows); window.removeEventListener('resize', updateArrows); };
+  }, []);
+  // Keep the highlighted section's link visible
+  useEffect(() => {
+    navScroller.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  }, [activeSection]);
+  const onNavPointerDown = (event) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    drag.current = { x: event.clientX, left: navScroller.current.scrollLeft, moved: false };
+  };
+  const onNavPointerMove = (event) => {
+    if (!drag.current) return;
+    const dx = event.clientX - drag.current.x;
+    if (Math.abs(dx) > 5) drag.current.moved = true;
+    if (drag.current.moved) navScroller.current.scrollLeft = drag.current.left - dx;
+  };
+  const endNavDrag = () => { window.setTimeout(() => { drag.current = null; }, 0); };
+  // A drag should not also click the link under the mouse
+  const onNavClickCapture = (event) => { if (drag.current?.moved) { event.preventDefault(); event.stopPropagation(); } };
+
   const skillChips = (job) => (Array.isArray(job.skills) ? job.skills : String(job.skills || '').split(','))
     .map((item) => String(item).trim()).filter(Boolean).slice(0, 3);
 
@@ -85,19 +128,32 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
             <div className="origin-left scale-90"><BrandLogo /></div>
           </a>
 
-          <nav className="hidden items-center gap-1 rounded-full bg-blue-50/80 p-1 ring-1 ring-blue-100 md:flex" aria-label="Main navigation">
+          <div className="relative hidden min-w-0 flex-1 justify-center min-[480px]:flex">
+          {canScroll.left && <button type="button" onClick={() => scrollNav(-1)} aria-label="Scroll menu left" className="absolute left-0 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white text-blue-700 shadow-soft ring-1 ring-blue-100 hover:bg-blue-50"><ChevronLeft size={16} /></button>}
+          {canScroll.right && <button type="button" onClick={() => scrollNav(1)} aria-label="Scroll menu right" className="absolute right-0 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white text-blue-700 shadow-soft ring-1 ring-blue-100 hover:bg-blue-50"><ChevronRight size={16} /></button>}
+          <nav
+            ref={navScroller}
+            onPointerDown={onNavPointerDown}
+            onPointerMove={onNavPointerMove}
+            onPointerUp={endNavDrag}
+            onPointerLeave={endNavDrag}
+            onClickCapture={onNavClickCapture}
+            className={`no-scrollbar flex min-w-0 max-w-full cursor-grab select-none items-center gap-1 overflow-x-auto rounded-full bg-blue-50/80 p-1 ring-1 ring-blue-100 active:cursor-grabbing ${canScroll.left ? 'pl-9' : ''} ${canScroll.right ? 'pr-9' : ''}`}
+            aria-label="Main navigation"
+          >
             {navLinks.map(({ id, label, Icon }) => (
               <a
                 key={id}
                 href={`#${id}`}
                 aria-current={activeSection === id ? 'true' : undefined}
-                className={`group flex items-center gap-2 rounded-full px-3 py-2 text-sm font-bold lg:px-4 ${
+                draggable={false}
+                className={`group flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3 py-2 text-sm font-bold 2xl:px-4 ${
                   activeSection === id
                     ? 'bg-white text-blue-800 shadow-soft ring-1 ring-blue-100'
                     : 'text-slate-600 hover:bg-white/70 hover:text-blue-800'
                 }`}
               >
-                <Icon size={16} className={`hidden transition lg:block group-hover:-rotate-6 ${activeSection === id ? 'text-blue-500' : 'text-slate-400'}`} />
+                <Icon size={16} className={`hidden transition 2xl:block group-hover:-rotate-6 ${activeSection === id ? 'text-blue-500' : 'text-slate-400'}`} />
                 {label}
                 {id === 'jobs' && !loading && jobs.length > 0 && (
                   <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-white">{jobs.length}</span>
@@ -105,30 +161,31 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
               </a>
             ))}
           </nav>
+          </div>
 
-          <div className="hidden shrink-0 items-center gap-2 md:flex">
-            <button onClick={onSignIn} className="group flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-800">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2 min-[480px]:ml-0">
+            <button onClick={onSignIn} className="group hidden items-center gap-2 whitespace-nowrap rounded-full px-3 py-2.5 text-sm font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-800 sm:flex md:px-4">
               <LogIn size={16} className="text-blue-500 transition group-hover:translate-x-0.5" /> Sign in
             </button>
-            <button onClick={onCreateAccount} className="flex items-center gap-2 rounded-full bg-blue-600 px-5 py-2.5 text-sm font-bold text-white">
-              <UserPlus size={16} /> Create account
+            <button onClick={onCreateAccount} className="hidden items-center gap-2 whitespace-nowrap rounded-full bg-blue-600 px-4 py-2.5 text-sm font-bold text-white sm:flex md:px-5">
+              <UserPlus size={16} /> <span className="md:hidden">Sign up</span><span className="hidden md:inline">Create account</span>
             </button>
-          </div>
 
           <button
             type="button"
             onClick={() => setMenuOpen((open) => !open)}
             aria-expanded={menuOpen}
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-50 text-blue-800 ring-1 ring-blue-100 hover:bg-blue-100 md:hidden"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-800 ring-1 ring-blue-100 hover:bg-blue-100 sm:hidden"
           >
             {menuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
+          </div>
         </div>
 
         {/* Mobile dropdown menu */}
         {menuOpen && (
-          <div className="mx-auto mt-2 max-w-7xl animate-fade-up rounded-3xl border border-blue-100 bg-white/95 p-3 shadow-[0_20px_50px_-20px_rgb(20_92_130/0.5)] backdrop-blur-xl md:hidden">
+          <div className="mx-auto mt-2 max-w-7xl animate-fade-up rounded-3xl border border-blue-100 bg-white/95 p-3 shadow-[0_20px_50px_-20px_rgb(20_92_130/0.5)] backdrop-blur-xl sm:hidden">
             {navLinks.map(({ id, label, Icon }) => (
               <a
                 key={id}
@@ -139,7 +196,7 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
                 <Icon size={18} className="text-blue-500" /> {label}
               </a>
             ))}
-            <div className="mt-2 grid grid-cols-2 gap-2 border-t border-blue-100 pt-3">
+            <div className="mt-2 grid grid-cols-2 gap-2 border-t border-blue-100 pt-3 sm:hidden">
               <button onClick={() => { setMenuOpen(false); onSignIn(); }} className="rounded-2xl border border-blue-200 px-4 py-3 text-sm font-bold text-blue-800 hover:bg-blue-50">Sign in</button>
               <button onClick={() => { setMenuOpen(false); onCreateAccount(); }} className="rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white">Create account</button>
             </div>

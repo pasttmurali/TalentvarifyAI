@@ -70,6 +70,34 @@ with three tabs.
 - Edit any question, mark the correct option with the radio button, and set the **time limit**
   (5–180 min) and **pass mark** (%).
 - The correct answers never leave the server. Candidates only receive the questions and options.
+- **Questions per candidate** (optional): each candidate gets this many random questions from the
+  list. For example, keep 30 questions and give 10 to each candidate. Leave it empty to give
+  everyone all questions.
+- The test can also be created from a candidate's **Selection steps → Online Assessment → Create
+  online test** (§2.5). It is the same test: one per job, shared by all its candidates.
+
+#### Test integrity (anti-cheating)
+No online test can fully stop a candidate from using AI (ChatGPT etc.) on another device, so the
+test makes it harder and **reports what happened** so the recruiter can verify in the interview.
+
+| Protection | How it works |
+|---|---|
+| Different test per candidate | Random question selection (if *Questions per candidate* is set), random question order and **shuffled answer options**. The server stores each candidate's order and converts their answers back before scoring, so sharing answers ("the answer is B") does not help. |
+| Leaving the test is recorded | Switching tab (`visibilitychange`) or window (`blur`/`focus`) is counted with the time away. The candidate sees a warning bar each time. |
+| Copy / paste blocked | Copy, cut, paste and right-click are blocked on the test page; attempts are counted. Question text cannot be selected. |
+| Rules shown first | A "Before you start" screen explains the rules; the timer starts only after **I understand · Start test**. |
+
+What the recruiter sees next to the test score (Selection steps → Online Assessment, and a
+**⚠ Test integrity** badge on the pipeline card):
+- ✓ *No integrity warnings*: the candidate stayed on the test the whole time.
+- *Minor warnings*: left the test 1–2 times, or a few seconds away.
+- **⚠ Possible outside help**: flagged when the candidate **left the test 3 or more times**,
+  was **away for 60 seconds or more** in total, or made **3 or more copy/paste attempts**.
+  Ask them to explain their answers in the interview.
+
+Candidates never see these counters. Events are accepted only while the test is in progress; events
+sent after submitting are ignored. A flag is a prompt for a human check, not proof of cheating, and
+it never changes the score.
 
 ---
 
@@ -101,6 +129,27 @@ your jobs (`GET /api/fairness-report?job_id=<id|all>`).
 - **Files**: `backend/fairness_report.py`, `frontend/src/components/FairnessReport.jsx` and
   `backend/tests/test_fairness_report.py`.
 
+### 2.5 Selection steps (one candidate, full screen)
+**Applications → applicant card → Selection steps** opens a full-screen view of one candidate's
+hiring process. Close it with **Back** or **Esc**.
+
+- **Left side**: every round with its status (completed ✓, current, not started). Click a round to
+  open it. **Reject with feedback** is at the bottom.
+- **Right side**: the work for the selected round:
+
+  | Round type | What you can do |
+  |---|---|
+  | Applied / Screening | AI match, relevant experience, applied date, strengths and gaps (shown with the job's own skill names) |
+  | Online Assessment | Create the job's test if none exists; see the score, pass/fail and integrity notes |
+  | Interview rounds | **Schedule meeting**: date, time, **Create link** (free Jitsi Meet room) or open Google Meet / Zoom / Teams and paste the link. The candidate gets an email with the link and a Join button. You can also list and cancel meetings, see suggested interview questions, and **record the interview result** (1–5 ratings and notes, which count toward Structured Interview). |
+  | Offer | Send the offer (email; the candidate accepts or declines) and see its status |
+  | Hired | Final state |
+
+- **Complete this step · move to …** moves the candidate forward and emails them.
+  **Move candidate to this step** appears when you are viewing a round other than the current one.
+- The older **Select / Shortlist / Reject** buttons in *Review Details* still work. Those statuses
+  are mapped onto rounds: *Shortlisted* → the round after Screening, *Selected* → Hired.
+
 ## 3. Candidate guide
 
 Open **Home → My applications → Track progress**.
@@ -110,6 +159,8 @@ Open **Home → My applications → Track progress**.
   - The timer starts when the candidate opens the test.
   - Refreshing does not reset the timer, because the deadline is stored on the server.
   - The test auto-submits at zero.
+  - A **Before you start** screen lists the rules. Leaving the tab or window is recorded,
+    copy/paste is disabled, and questions and options are in a random order.
   - The test can be submitted only once.
 - **Interviews**: shows the date, time, interviewer and notes, with a **Join** button for the
   meeting link.
@@ -119,8 +170,11 @@ Open **Home → My applications → Track progress**.
 - **How to prepare**: tips for the current round. The chatbot (**TalentBot**) also offers
   **"Start a mock interview for my target role"**. It asks one question at a time and gives
   feedback on each answer.
-- **Notifications**: the bell in the header lists every update. Emails are sent too when SMTP
-  is configured.
+- **Notifications**: the bell in the header lists every update, and new alerts pop up on screen.
+  Emails are sent too when SMTP is configured.
+- **Interview reminders**: candidate and recruiter are both reminded **15 minutes before** and
+  **at the start time** of every scheduled meeting, by email and pop-up, with the Join link.
+  Times are shown in Sri Lanka time (`APP_TIMEZONE`).
 
 ---
 
@@ -134,7 +188,8 @@ Open **Home → My applications → Track progress**.
 | `applications` | `stageHistory` | `[{stage, at, by, note}]`: full audit trail of moves. |
 | `applications` | `offer` | `{position, company, salary, currency, start_date, expires_on, notes, status, sent_at, responded_at}` |
 | `applications` | `rejectionFeedback` | `{message, suggestions[]}` |
-| `assessment_attempts` | — | One per candidate per job: `started_at`, `deadline`, `answers`, `score_percentage`, `passed`, `late` |
+| `jobs` | `assessment.questions_per_candidate` | 0 = everyone gets all questions; otherwise each candidate gets this many random questions |
+| `assessment_attempts` | — | One per candidate per job: `started_at`, `deadline`, `question_ids` (this candidate's questions, in order), `option_order` (shuffled option positions per question), `answers`, `score_percentage`, `passed`, `late`, `integrity` (`tab_hidden`, `window_blur`, `copy_attempt`, `paste_attempt`, `fullscreen_exit`, `away_ms`) |
 | `technical_assessments` | (existing) | Test results are written here with `source: "online_mcq_test"` |
 | `interview_schedules` | — | `scheduled_at` (UTC ISO), `duration_minutes`, `meeting_link`, `interviewer`, `status: scheduled \| cancelled` |
 | `notifications` | — | `{user_id, title, body, application_id, read, created_at}` |
@@ -156,7 +211,7 @@ Other users receive `404`.
 |---|---|---|---|
 | GET | `/api/jobs/{job_id}/pipeline` | — | Rounds, rule, test and board cards |
 | PUT | `/api/jobs/{job_id}/pipeline` | `{stages, auto_advance_score}` | Save rounds and auto-shortlist |
-| PUT | `/api/jobs/{job_id}/assessment` | `{questions, duration_minutes, pass_mark}` | Save online test |
+| PUT | `/api/jobs/{job_id}/assessment` | `{questions, duration_minutes, pass_mark, questions_per_candidate}` | Save online test |
 | POST | `/api/jobs/{job_id}/assessment/generate` | `{count}` | Draft MCQs (AI or question bank) |
 | POST | `/api/applications/{id}/stage` | `{stage, note}` | Move to a round or `Rejected` |
 | POST | `/api/applications/{id}/schedule` | `{stage, scheduled_at, duration_minutes, meeting_link, location, interviewer, notes}` | Schedule interview |
@@ -169,7 +224,8 @@ Other users receive `404`.
 |---|---|---|---|
 | GET | `/api/applications/{id}/journey` | — | Timeline, schedules, test status, offer, feedback |
 | POST | `/api/applications/{id}/assessment/start` | — | Start or resume test (no answers returned) |
-| POST | `/api/applications/{id}/assessment/submit` | `{answers: {question_id: option_index}}` | Score on server |
+| POST | `/api/applications/{id}/assessment/submit` | `{answers: {question_id: option_index}}` | Score on server. The index is the position the candidate saw; the server maps it back to the original option. |
+| POST | `/api/applications/{id}/assessment/event` | `{type, duration_ms}` | Record an integrity event while the test is running. `type` is one of `tab_hidden`, `window_blur`, `copy_attempt`, `paste_attempt` or `fullscreen_exit`. |
 | POST | `/api/applications/{id}/offer/respond` | `{accept: true \| false}` | Accept or decline offer |
 
 ### Both
@@ -219,12 +275,13 @@ both the technical assessment and the interview are recorded.
 | `backend/main.py` | Registers the router; calls `on_application_created` after an application is saved |
 | `backend/chat_assistant.py` | TalentBot knowledge of the pipeline and mock-interview mode |
 | `frontend/src/components/HiringPipeline.jsx` | Recruiter board, round settings, test builder, schedule/offer/question dialogs |
-| `frontend/src/components/ApplicationJourney.jsx` | Candidate timeline, test runner, interviews, offer, feedback |
+| `frontend/src/components/ApplicationJourney.jsx` | Candidate timeline, test runner (rules screen, integrity monitoring), interviews, offer, feedback |
+| `frontend/src/components/CandidateSteps.jsx` | Recruiter's full-screen Selection steps for one candidate |
 | `frontend/src/components/NotificationBell.jsx` | Header notifications |
 | `backend/tests/test_hiring_pipeline.py` | Unit tests for stage logic, feedback and question bank |
 
 ### Testing
-- Unit tests: `cd backend; .\venv\Scripts\python.exe -m unittest discover -s tests` (56 tests).
+- Unit tests: `cd backend; .\venv\Scripts\python.exe -m unittest discover -s tests` (85 backend tests in total, including the integrity rules).
 - The complete flow was verified end-to-end against a running server with temporary data, which
   was deleted afterwards. The flow was: apply → auto-shortlist → test (scored on the server) →
   interview → offer → hired → rejection feedback. The run also checked access control: other
@@ -237,6 +294,9 @@ both the technical assessment and the interview are recorded.
 
 - **MCQ only**: the test has no live coding with code execution, which would need a sandboxed
   runner service.
+- **Integrity monitoring is a deterrent, not proof.** A second device or phone cannot be detected,
+  and there is no webcam proctoring (avoided on purpose for privacy). The interview remains the
+  real check.
 - **Times**: interview times are stored in UTC and shown in each viewer's local time zone.
   Recruiters enter times in their own local time.
 - **No calendar sync**: there is no Google Calendar or Outlook integration yet. Recruiters paste

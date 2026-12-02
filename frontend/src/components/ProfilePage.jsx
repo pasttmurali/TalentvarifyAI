@@ -38,8 +38,9 @@ import {
 } from 'lucide-react';
 import { apiForm, apiRequest } from '../services/api';
 import CvReviewModal from './CvReviewModal';
+import DeleteAccount from './DeleteAccount';
 
-export default function ProfilePage({ user, token, onSave }) {
+export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
   const [form, setForm] = useState({
     name: user.name || '',
     phone: user.phone || '',
@@ -282,7 +283,8 @@ export default function ProfilePage({ user, token, onSave }) {
   const profileSkillMatrix = skillMatrix.filter(
     (item) => savedTechnicalSkillKeys.has(String(item.skill || '').trim().toLowerCase()),
   );
-  const displayedProfileSkillMatrix = showAllSkillMatrix ? profileSkillMatrix : profileSkillMatrix.slice(0, 32);
+  const SKILL_MATRIX_PREVIEW = 3; // rows shown before "See more"
+  const displayedProfileSkillMatrix = showAllSkillMatrix ? profileSkillMatrix : profileSkillMatrix.slice(0, SKILL_MATRIX_PREVIEW);
   const profileQualityScore = githubEvidence?.analysis?.code_quality_score
     ?? (githubEvidence?.repositories?.length
       ? Math.round(
@@ -782,13 +784,13 @@ export default function ProfilePage({ user, token, onSave }) {
                 ))}
               </tbody>
             </table>
-            {profileSkillMatrix.length > 32 && (
+            {profileSkillMatrix.length > SKILL_MATRIX_PREVIEW && (
               <button
                 type="button"
                 onClick={() => setShowAllSkillMatrix((current) => !current)}
                 className="mt-3 w-full rounded-lg border border-blue-200 py-2 text-xs font-bold text-blue-700 hover:bg-blue-50"
               >
-                {showAllSkillMatrix ? 'Show less' : `See more (${profileSkillMatrix.length - 32})`}
+                {showAllSkillMatrix ? 'Show less' : `See more (${profileSkillMatrix.length - SKILL_MATRIX_PREVIEW})`}
               </button>
             )}
           </div>}
@@ -1103,6 +1105,8 @@ export default function ProfilePage({ user, token, onSave }) {
           {saved && <span className="text-sm font-semibold text-emerald-600">Profile saved successfully.</span>}
         </div>
       </form>
+
+      {onDeleteAccount && <DeleteAccount role={user.role} onDelete={onDeleteAccount} />}
 
       {/* Evidence Drill-Down Modal */}
       {selectedSkillDrillDown && (

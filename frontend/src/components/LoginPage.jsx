@@ -46,7 +46,9 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
           // Sign in: no role needed; an existing account signs in with its own role.
           // Create account: the role is chosen first.
           if (mode === 'register' && !role) {
-            setError('Choose Candidate or Recruiter before continuing with Google.');
+            // Google verified the email; keep it and ask for the role to finish creating the account
+            setPendingGoogleCredential(credential);
+            setNotice('Google verified your email. Choose Candidate or Recruiter to finish creating your account.');
             return;
           }
           setSubmitting(true);
@@ -184,15 +186,18 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
     setMode('reset'); setMethod('otp'); setOtpSent(false); setCode(''); setNewPassword(''); setError(''); setNotice('');
   };
 
+  // Browsers ignore autocomplete="off" for saved logins, so the fields stay read-only until the
+  // user clicks or tabs into them. This stops old emails and passwords from being filled in.
+  const noAutofill = { readOnly: true, onFocus: (e) => { e.currentTarget.readOnly = false; } };
   const inputClass = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm outline-none transition hover:border-slate-300 focus:bg-white';
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-slate-950 px-4 py-12 text-slate-900">
-      <div className="pointer-events-none absolute -left-32 top-0 h-[30rem] w-[30rem] rounded-full bg-blue-600/35 blur-3xl animate-float-blob" />
-      <div className="pointer-events-none absolute -right-32 bottom-0 h-[28rem] w-[28rem] rounded-full bg-indigo-500/30 blur-3xl animate-float-blob [animation-delay:-7s]" />
+    <main className="relative min-h-screen overflow-hidden px-4 py-12 text-slate-900">
+      <div className="pointer-events-none absolute -left-32 top-0 h-[30rem] w-[30rem] rounded-full bg-blue-300/25 blur-3xl animate-float-blob" />
+      <div className="pointer-events-none absolute -right-32 bottom-0 h-[28rem] w-[28rem] rounded-full bg-indigo-200/30 blur-3xl animate-float-blob [animation-delay:-7s]" />
       <div className="pointer-events-none absolute left-1/2 top-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-cyan-400/10 blur-3xl animate-float-blob [animation-delay:-13s]" />
-      <button onClick={onBack} className="group fixed left-5 top-5 z-10 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-200 backdrop-blur hover:border-white/30 hover:bg-white/10 hover:text-white"><ArrowLeft size={18} className="transition-transform group-hover:-translate-x-0.5"/> Back</button>
-      <div className="relative mx-auto flex w-full max-w-[444px] animate-fade-up flex-col items-center overflow-hidden rounded-[28px] border border-white/60 bg-white/95 px-6 py-9 shadow-[0_40px_80px_-30px_rgb(10_46_68/0.7)] backdrop-blur-xl sm:mt-4 sm:px-9">
+      <button onClick={onBack} className="group fixed left-5 top-5 z-10 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm backdrop-blur hover:border-blue-300 hover:bg-white hover:text-blue-800"><ArrowLeft size={18} className="transition-transform group-hover:-translate-x-0.5"/> Back</button>
+      <div className="relative mx-auto flex w-full max-w-[444px] animate-fade-up flex-col items-center overflow-hidden rounded-[28px] border border-white/60 bg-white/95 px-6 py-9 shadow-[0_40px_80px_-30px_rgb(20_92_130/0.45)] backdrop-blur-xl sm:mt-4 sm:px-9">
         <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 bg-[length:200%_100%] animate-gradient-pan" />
         <BrandLogo compact />
         <h1 className="mb-7 mt-5 text-center text-2xl font-extrabold tracking-tight text-slate-900">{mode === 'login' ? 'Sign in to TalentVerifyAI' : mode === 'reset' ? 'Reset your password' : 'Create your TalentVerifyAI account'}</h1>
@@ -205,16 +210,16 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
           </div>
         </div>}
 
-        {!pendingGoogleCredential && !googleRoleGate && <form onSubmit={method === 'password' ? handlePassword : verifyOtp} className="w-full space-y-4">
+        {!pendingGoogleCredential && !googleRoleGate && <form onSubmit={method === 'password' ? handlePassword : verifyOtp} autoComplete="off" className="w-full space-y-4">
           {mode === 'register' && <div><label className="mb-1.5 block text-sm font-semibold text-slate-700">Full name</label><input value={name} onChange={(e)=>setName(e.target.value)} className={inputClass} placeholder="Enter your name"/></div>}
           {mode === 'register' && role === 'recruiter' && <><div><label className="mb-1.5 block text-sm font-semibold text-slate-700">Company name</label><input value={company} onChange={(e)=>setCompany(e.target.value)} className={inputClass}/></div><div><label className="mb-1.5 block text-sm font-semibold text-slate-700">Company location</label><input value={location} onChange={(e)=>setLocation(e.target.value)} className={inputClass}/></div></>}
           <div>
             <label className="mb-1.5 block text-sm font-semibold text-slate-700">Valid email address</label>
-            <input autoFocus type="email" value={email} onChange={(e)=>{ setEmail(e.target.value); setOtpSent(false); }} className={inputClass} autoComplete="email"/>
+            <input type="email" name="tv-login-email" value={email} onChange={(e)=>{ setEmail(e.target.value); setOtpSent(false); }} className={inputClass} placeholder="Enter your email address" autoComplete="off" {...noAutofill}/>
           </div>
           {method === 'password' ? <div>
             <label className="mb-1.5 block text-sm font-semibold text-slate-700">Password</label>
-            <div className="relative"><input type={showPassword ? 'text' : 'password'} value={password} onChange={(e)=>setPassword(e.target.value)} className={`${inputClass} pr-11`} autoComplete="current-password"/><button type="button" onClick={()=>setShowPassword(v=>!v)} className="absolute right-3 top-2.5 text-slate-400">{showPassword ? <EyeOff size={19}/> : <Eye size={19}/>}</button></div>
+            <div className="relative"><input type={showPassword ? 'text' : 'password'} name="tv-login-password" value={password} onChange={(e)=>setPassword(e.target.value)} className={`${inputClass} pr-11`} placeholder="Enter your password" autoComplete="new-password" {...noAutofill}/><button type="button" onClick={()=>setShowPassword(v=>!v)} className="absolute right-3 top-2.5 text-slate-400">{showPassword ? <EyeOff size={19}/> : <Eye size={19}/>}</button></div>
             <div className="mt-2 text-right"><button type="button" onClick={openForgotPassword} className="text-sm text-blue-600 hover:underline">Forgot password?</button></div>
           </div> : otpSent && <><div><label className="mb-1.5 block text-sm font-semibold text-slate-700">Verification code</label><input value={code} onChange={(e)=>setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" className={`${inputClass} text-center text-lg font-bold tracking-[0.4em]`} placeholder="000000"/></div>{mode === 'reset' && <div><label className="mb-1.5 block text-sm font-semibold text-slate-700">New password</label><input type={showPassword ? 'text' : 'password'} value={newPassword} onChange={(e)=>setNewPassword(e.target.value)} minLength={8} className={inputClass} placeholder="At least 8 characters" autoComplete="new-password"/></div>}</>}
 
@@ -229,11 +234,9 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
           <div className="my-6 flex w-full items-center gap-3 text-sm text-slate-500"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-slate-300"/>or<span className="h-px flex-1 bg-gradient-to-l from-transparent to-slate-300"/></div>
           {/* Sign in: Google button shows directly (an existing account keeps its own role).
               Create account: choose Candidate or Recruiter first. */}
-          {mode === 'login' || role ? (
-            <div ref={googleButton} className="flex min-h-11 w-full justify-center"/>
-          ) : (
-            <p className="w-full rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-center text-sm text-blue-700">Choose Candidate or Recruiter above to continue with Google.</p>
-          )}
+          {/* Google button is always visible. When creating an account without a role chosen yet,
+              Google verifies the email first and the role is asked right after. */}
+          <div ref={googleButton} className="flex min-h-11 w-full justify-center"/>
         </>}
         {pendingGoogleCredential && <div className="w-full space-y-4">
           {notice && <p className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">{notice}</p>}

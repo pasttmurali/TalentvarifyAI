@@ -1,0 +1,314 @@
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ArrowLeft, ArrowRight, CalendarClock, CheckCircle2, Circle, ClipboardCheck, Clock, FileSignature, Loader2,
+  MessageCircle, Trophy, UserCheck, Video, X, XCircle,
+} from 'lucide-react';
+import { apiRequest } from '../services/api';
+import { fmt, skillLabel } from '../services/format';
+import { AssessmentBuilder, InterviewQuestions, Modal, OfferForm, ScheduleForm } from './HiringPipeline';
+
+const REJECTED = 'Rejected';
+const kindOf = (stage) => {
+  const name = String(stage || '').toLowerCase();
+  if (name.includes('assessment') || name.includes('test')) return 'assessment';
+  if (name.includes('interview')) return 'interview';
+  if (name.includes('offer')) return 'offer';
+  if (name.includes('hired')) return 'hired';
+  if (name.includes('screen')) return 'screening';
+  return 'applied';
+};
+const KIND_ICON = { applied: UserCheck, screening: ClipboardCheck, assessment: ClipboardCheck, interview: Video, offer: FileSignature, hired: Trophy };
+const when = (iso) => { try { return new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); } catch { return iso; } };
+
+// Test-integrity summary shown to the recruiter next to the score
+function IntegrityNote({ integrity }) {
+  if (!integrity) return null;
+  const { left_test: left, away_seconds: away, copy_paste_attempts: copies, flagged } = integrity;
+  if (!left && !copies) return <p className="mt-2 text-xs font-semibold text-emerald-700">✓ No integrity warnings: stayed on the test the whole time.</p>;
+  return (
+    <div className={`mt-2 rounded-xl border px-3 py-2 text-xs ${flagged ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+      <strong>{flagged ? '⚠ Possible outside help' : 'Minor warnings'}:</strong> left the test {left}× ({away}s away){copies ? `, ${copies} copy/paste attempt${copies > 1 ? 's' : ''}` : ''}.
+      {flagged && ' Ask the candidate to explain their answers in the interview.'}
+    </div>
+  );
+}
+
+// Loads the job's existing test (if any) and shows the same builder as the Hiring pipeline
+function TestSetup({ jobId, onDone }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => { apiRequest(`/api/jobs/${jobId}/pipeline`).then(setData).catch((e) => setError(e.message)); }, [jobId]);
+  return (
+    <Modal wide title="Online test for this job" onClose={onDone}>
+      {error ? <p className="text-sm text-red-600">{error}</p>
+        : !data ? <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" /> Loading…</p>
+        : <AssessmentBuilder data={data} jobId={jobId} onSaved={onDone} />}
+    </Modal>
+  );
+}
+
+const DIMENSIONS = [['communication', 'Communication'], ['problem_solving', 'Problem solving'], ['teamwork', 'Teamwork'], ['ownership', 'Ownership']];
+
+function InterviewScorecard({ applicationId, onSaved }) {
+  const [scores, setScores] = useState({});
+  const [notes, setNotes] = useState('');
+  const [msg, setMsg] = useState('');
+  const save = async () => {
+    const scorecard = Object.fromEntries(Object.entries(scores).map(([key, score]) => [key, { score: Number(score), max_score: 5 }]));
+    if (!Object.keys(scorecard).length) return setMsg('Rate at least one area.');
+    try {
+      await apiRequest(`/api/applications/${applicationId}/interviews`, { method: 'POST', body: JSON.stringify({ scorecard, notes }) });
+      setMsg('Interview result saved. It counts toward the Structured Interview score.'); setScores({}); setNotes(''); onSaved?.();
+    } catch (e) { setMsg(e.message); }
+  };
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+      <p className="font-bold text-slate-900">Record interview result</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {DIMENSIONS.map(([key, label]) => (
+          <div key={key}>
+            <p className="text-xs font-semibold text-slate-600">{label}</p>
+            <div className="mt-1 flex gap-1">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button key={n} type="button" onClick={() => setScores({ ...scores, [key]: n })}
+                  className={`h-9 w-9 rounded-lg text-sm font-bold ${Number(scores[key]) === n ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-blue-50'}`}>{n}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Interview notes (what went well, concerns)…" className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm" />
+      <button type="button" onClick={save} className="mt-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">Save interview result</button>
+      {msg && <p className="mt-2 text-sm font-semibold text-blue-700">{msg}</p>}
+    </div>
+  );
+}
+
+/**
+ * Full-screen, step-by-step selection for one candidate: every hiring round can be done here
+ * (move forward, schedule a meeting with Zoom / Meet / Jitsi link + email, record interview
+ * results, view the online test, send an offer, reject with feedback).
+ */
+export default function CandidateSteps({ application, onClose, onChanged }) {
+  const [journey, setJourney] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [dialog, setDialog] = useState(null);
+
+  const name = application.candidateSnapshot?.name || 'Candidate';
+  const card = { id: application.id, name, stage: journey?.current_stage };
+
+  const load = async () => {
+    try {
+      const data = await apiRequest(`/api/applications/${application.id}/journey`);
+      setJourney(data);
+      setSelected((current) => current || (data.current_stage === REJECTED ? data.stages[0] : data.current_stage));
+    } catch (e) { setError(e.message); }
+  };
+  useEffect(() => { load(); }, [application.id]);
+  useEffect(() => {
+    const onKey = (event) => { if (event.key === 'Escape' && !dialog) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dialog, onClose]);
+
+  const move = async (stage, note = '') => {
+    setBusy(true); setError('');
+    try {
+      const updated = await apiRequest(`/api/applications/${application.id}/stage`, { method: 'POST', body: JSON.stringify({ stage, note }) });
+      onChanged?.(updated);
+      setNotice(stage === REJECTED ? `${name} was rejected. Feedback was sent by email.` : `${name} moved to ${stage}. The candidate was notified by email.`);
+      setSelected(stage === REJECTED ? selected : stage);
+      await load();
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
+  const cancelMeeting = async (id) => {
+    try { await apiRequest(`/api/schedules/${id}/cancel`, { method: 'POST' }); setNotice('Meeting cancelled. The candidate was notified.'); load(); } catch (e) { setError(e.message); }
+  };
+  const done = (message) => { setDialog(null); setNotice(message); load(); };
+
+  const stages = journey?.stages || [];
+  const current = journey?.current_stage;
+  const rejected = current === REJECTED;
+  const currentIndex = stages.indexOf(current);
+  const selectedIndex = stages.indexOf(selected);
+  const kind = kindOf(selected);
+  const next = stages[selectedIndex + 1];
+  const meetings = (journey?.schedules || []).filter((s) => s.stage === selected || kind === 'interview' && !stages.includes(s.stage));
+
+  // Rendered into <body> so no card styling (transforms, overflow, stacking) can trap the full-screen view
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex flex-col bg-slate-50" role="dialog" aria-modal="true" aria-label={`Selection steps for ${name}`}>
+      <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+        <button type="button" onClick={onClose} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft size={16} /> Back</button>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-bold uppercase tracking-widest text-blue-700">Selection steps</p>
+          <h2 className="truncate text-lg font-extrabold text-slate-900">{name} · {application.jobTitle}</h2>
+        </div>
+        <span className="rounded-xl bg-blue-600 px-3 py-1.5 text-sm font-bold text-white">{fmt(application.score)}% match</span>
+        <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${rejected ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{current || '…'}</span>
+      </header>
+
+      {(notice || error) && (
+        <div className={`mx-4 mt-3 flex items-center justify-between rounded-xl border px-4 py-2 text-sm sm:mx-6 ${error ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+          <span>{error || notice}</span>
+          <button type="button" onClick={() => { setError(''); setNotice(''); }} aria-label="Dismiss"><X size={16} /></button>
+        </div>
+      )}
+
+      {!journey ? (
+        <p className="flex items-center gap-2 p-6 text-slate-500"><Loader2 className="animate-spin" size={18} /> Loading steps…</p>
+      ) : (
+        <main className="grid flex-1 gap-4 overflow-hidden p-4 sm:p-6 lg:grid-cols-[300px_1fr]">
+          {/* Steps list */}
+          <nav className="overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3" aria-label="Hiring rounds">
+            <ol className="space-y-1">
+              {stages.map((stage, i) => {
+                const Icon = KIND_ICON[kindOf(stage)] || Circle;
+                const isDone = !rejected && i < currentIndex;
+                const isCurrent = !rejected && i === currentIndex;
+                return (
+                  <li key={stage}>
+                    <button type="button" onClick={() => setSelected(stage)}
+                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${selected === stage ? 'bg-blue-50 ring-1 ring-blue-200' : 'hover:bg-slate-50'}`}>
+                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${isDone ? 'bg-blue-600 text-white' : isCurrent ? 'bg-white text-blue-700 ring-4 ring-blue-200' : 'bg-slate-100 text-slate-400'}`}>
+                        {isDone ? <CheckCircle2 size={16} /> : <Icon size={15} />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className={`block truncate font-bold ${isCurrent ? 'text-blue-800' : 'text-slate-800'}`}>{i + 1}. {stage}</span>
+                        <span className="text-xs text-slate-500">{isDone ? 'Completed' : isCurrent ? 'Current step' : 'Not started'}</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            {rejected ? (
+              <button type="button" disabled={busy} onClick={() => move(stages[Math.max(1, 0)] || stages[0], 'Reconsidered')} className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">Reconsider candidate</button>
+            ) : (
+              <button type="button" disabled={busy} onClick={() => setDialog({ type: 'reject' })} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 px-3 py-2.5 text-sm font-bold text-red-600 hover:bg-red-50"><XCircle size={16} /> Reject with feedback</button>
+            )}
+          </nav>
+
+          {/* Selected step */}
+          <section className="overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Step {selectedIndex + 1} of {stages.length}</p>
+                <h3 className="mt-1 text-2xl font-extrabold text-slate-900">{selected}</h3>
+              </div>
+              {!rejected && selected !== current && (
+                <button type="button" disabled={busy} onClick={() => move(selected, 'Moved from selection steps')} className="rounded-xl border border-blue-200 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50">Move candidate to this step</button>
+              )}
+            </div>
+
+            <div className="mt-5 space-y-4">
+              {/* Applied / Screening */}
+              {(kind === 'applied' || kind === 'screening') && (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-2xl border border-slate-200 p-4"><p className="text-xs text-slate-500">AI match</p><p className="mt-1 text-2xl font-extrabold text-blue-700">{fmt(application.score)}%</p></div>
+                  <div className="rounded-2xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Experience</p><p className="mt-1 text-2xl font-extrabold text-slate-900">{fmt(application.candidateExperience ?? 0)} yrs</p></div>
+                  <div className="rounded-2xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Applied</p><p className="mt-1 text-sm font-bold text-slate-900">{application.appliedAt ? when(application.appliedAt) : '—'}</p></div>
+                  {(application.strengths?.length > 0 || application.missingRequirements?.length > 0) && (
+                    <div className="rounded-2xl border border-slate-200 p-4 sm:col-span-3 text-sm">
+                      {application.strengths?.length > 0 && <p><strong className="text-emerald-700">Strengths:</strong> {application.strengths.map((s) => skillLabel(s, application.requiredSkills)).join(', ')}</p>}
+                      {application.missingRequirements?.length > 0 && <p className="mt-1"><strong className="text-amber-700">Gaps:</strong> {application.missingRequirements.map((s) => skillLabel(s, application.requiredSkills)).join(', ')}</p>}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Online assessment */}
+              {kind === 'assessment' && (
+                <div className="rounded-2xl border border-slate-200 p-4 text-sm">
+                  {!journey.assessment ? (
+                    <div>
+                      <p className="text-slate-600">No online test is set for this job yet. Create it now; it is shared by every candidate of this job. When a candidate is in this step, they take it from their dashboard.</p>
+                      <button type="button" onClick={() => setDialog({ type: 'test' })} className="mt-3 flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white"><ClipboardCheck size={16} /> Create online test</button>
+                    </div>
+                  ) : journey.assessment.attempt?.submitted ? (
+                    <div>
+                      <p className="text-lg font-bold text-slate-900">Test score: {journey.assessment.attempt.score}% {journey.assessment.attempt.passed ? <span className="text-emerald-600">· passed</span> : <span className="text-amber-600">· below pass mark ({journey.assessment.pass_mark}%)</span>}</p>
+                      <IntegrityNote integrity={journey.assessment.attempt.integrity} />
+                    </div>
+                  ) : (
+                    <p className="text-slate-600"><Clock size={15} className="mr-1 inline" /> {journey.assessment.question_count} questions · {journey.assessment.duration_minutes} min · pass mark {journey.assessment.pass_mark}%. {current === selected ? (journey.assessment.attempt ? 'The candidate has started the test.' : 'Waiting for the candidate to take the test (they were emailed when moved to this step).') : 'Move the candidate to this step to open the test for them.'}</p>
+                  )}
+                </div>
+              )}
+
+              {/* Interviews: schedule meeting, questions, scorecard */}
+              {kind === 'interview' && (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setDialog({ type: 'schedule' })} className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white"><CalendarClock size={16} /> Schedule meeting (Zoom / Meet link + email)</button>
+                    <button type="button" onClick={() => setDialog({ type: 'questions' })} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><MessageCircle size={16} /> Suggested interview questions</button>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 p-4">
+                    <p className="font-bold text-slate-900">Meetings</p>
+                    {meetings.length ? (
+                      <ul className="mt-2 space-y-2">
+                        {meetings.map((m) => (
+                          <li key={m.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3 text-sm">
+                            <Video size={16} className="text-blue-600" />
+                            <span className="flex-1"><strong>{when(m.scheduled_at)}</strong> · {m.duration_minutes} min{m.interviewer ? ` · ${m.interviewer}` : ''}{m.status === 'cancelled' ? ' · cancelled' : ''}</span>
+                            {m.meeting_link && <a href={m.meeting_link} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">Join</a>}
+                            {m.status === 'scheduled' && <button type="button" onClick={() => cancelMeeting(m.id)} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">Cancel</button>}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p className="mt-1 text-sm text-slate-500">No meeting scheduled for this step yet.</p>}
+                  </div>
+                  <InterviewScorecard applicationId={application.id} onSaved={load} />
+                </>
+              )}
+
+              {/* Offer */}
+              {kind === 'offer' && (
+                journey.offer ? (
+                  <div className="rounded-2xl border border-violet-200 p-4 text-sm">
+                    <p className="font-bold text-slate-900">Offer · {journey.offer.position}</p>
+                    <p className="mt-1">{journey.offer.currency} {journey.offer.salary} / month · starts {journey.offer.start_date} · status <strong className="capitalize">{journey.offer.status}</strong></p>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setDialog({ type: 'offer' })} className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white"><FileSignature size={16} /> Send offer (email + accept/decline)</button>
+                )
+              )}
+
+              {kind === 'hired' && (
+                <p className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800"><Trophy size={18} /> {current === 'Hired' || current === selected ? `${name} is hired. 🎉` : 'Final step: the candidate moves here when they accept the offer.'}</p>
+              )}
+            </div>
+
+            {/* Step navigation */}
+            {!rejected && next && selected === current && (
+              <div className="mt-6 flex justify-end border-t border-slate-100 pt-4">
+                <button type="button" disabled={busy} onClick={() => move(next)} className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-60">
+                  {busy ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />} Complete this step · move to {next} <ArrowRight size={16} />
+                </button>
+              </div>
+            )}
+          </section>
+        </main>
+      )}
+
+      {dialog?.type === 'schedule' && <Modal title={`Schedule meeting · ${name}`} onClose={() => setDialog(null)}><ScheduleForm card={{ ...card, stage: selected }} stages={stages} onDone={done} /></Modal>}
+      {dialog?.type === 'test' && <TestSetup jobId={application.jobId} onDone={() => done('Online test saved. Candidates in this step can now take it.')} />}
+      {dialog?.type === 'questions' && <Modal wide title={`Suggested interview questions · ${name}`} onClose={() => setDialog(null)}><InterviewQuestions card={card} /></Modal>}
+      {dialog?.type === 'offer' && <Modal title={`Send offer · ${name}`} onClose={() => setDialog(null)}><OfferForm card={card} job={{ title: application.jobTitle }} onDone={(msg) => { done(msg); setSelected(stages.find((s) => kindOf(s) === 'offer') || selected); }} /></Modal>}
+      {dialog?.type === 'reject' && (
+        <Modal title={`Reject · ${name}`} onClose={() => setDialog(null)}>
+          <p className="text-sm leading-6 text-slate-600">The candidate will be notified by email and receive personalised improvement tips based on their skill gaps.</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button type="button" onClick={() => setDialog(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700">Cancel</button>
+            <button type="button" onClick={() => { setDialog(null); move(REJECTED, 'Rejected from selection steps'); }} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">Reject with feedback</button>
+          </div>
+        </Modal>
+      )}
+    </div>,
+    document.body,
+  );
+}

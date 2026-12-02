@@ -4,7 +4,7 @@ import { apiForm, apiRequest } from '../services/api';
 import ApplicationJourney from './ApplicationJourney';
 import CvReviewModal from './CvReviewModal';
 import JobImage from './JobImage';
-import { fmt, revealOnOpen } from '../services/format';
+import { fmt, revealOnOpen, skillLabel } from '../services/format';
 
 // =========================================================================================
 // FILE: CandidateDashboard.jsx
@@ -409,7 +409,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
       <h3 className="mb-6 flex items-center gap-2 text-lg font-bold"><span className="rounded-lg bg-blue-100 p-1.5 text-blue-700"><Target size={18}/></span>Compatibility Analysis</h3>
       <div className="mb-6 flex items-center gap-4"><div className={`flex h-16 w-16 items-center justify-center rounded-full border-4 ${result.score>=80?'border-green-500 text-green-600':result.score>=50?'border-orange-500 text-orange-600':'border-red-500 text-red-600'}`}><b>{fmt(result.score)}%</b></div><div><p className="font-bold">{result.match_level||(result.score>=80?'Strong Match':result.score>=50?'Moderate Match':'Low Match')}</p><p className="text-sm text-slate-500">Final compatibility score for this job</p></div></div>
       <CandidateImprovementSuggestions analysis={result}/>
-      <ResultBox title="Strongest Matches" text={result.strongest_matches?.join(', ')||'No strong match evidence identified'} color="green"/>
+      <ResultBox title="Strongest Matches" text={result.strongest_matches?.map((s) => skillLabel(s, jobSkills)).join(', ')||'No strong match evidence identified'} color="green"/>
       <ResultBox title="Recommendation" text={result.recommendation?.reason||'Manual review recommended'} color="blue"/>
       <button onClick={confirmApplication} disabled={existingApplication||applied} className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 py-3 font-bold text-white hover:bg-slate-800 disabled:bg-green-600"><CheckCircle size={18}/>{existingApplication||applied?'Application submitted':'Confirm Application'}</button>
     </div> : !hasProfileSkills && !existingApplication && !applied ? (
@@ -571,7 +571,7 @@ function getCandidateImprovements(analysis = {}) {
     }
   };
 
-  (analysis.skill_gaps || []).forEach((skill) => add(
+  (analysis.skill_gaps || []).map((skill) => skillLabel(skill)).forEach((skill) => add(
     'Skills',
     `Build practical evidence for ${skill}, then add the project, certification, or work example to your profile.`,
   ));

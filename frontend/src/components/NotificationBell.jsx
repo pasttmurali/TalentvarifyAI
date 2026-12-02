@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell } from 'lucide-react';
+import { Bell, Video, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { apiRequest } from '../services/api';
 
 function timeAgo(iso) {
@@ -10,18 +11,31 @@ function timeAgo(iso) {
   return `${Math.floor(seconds / 86400)} d ago`;
 }
 
-/** Header bell: hiring updates (stage changes, interviews, tests, offers). Polls every 60 s. */
+/** Header bell: hiring updates (stage changes, interviews, tests, offers). Polls every 30 s and pops up new alerts. */
 export default function NotificationBell() {
   const [data, setData] = useState({ items: [], unread: 0 });
   const [open, setOpen] = useState(false);
+  const [toasts, setToasts] = useState([]);       // pop-up alerts for notifications that just arrived
   const ref = useRef(null);
+  const seen = useRef(null);
 
-  const load = () => apiRequest('/api/notifications').then(setData).catch(() => {});
+  const load = () => apiRequest('/api/notifications').then((result) => {
+    setData(result);
+    const ids = new Set(result.items.map((item) => item.id));
+    if (seen.current) {
+      // Pop up only new unread notifications (not the ones that existed when the page opened)
+      const fresh = result.items.filter((item) => !item.read && !seen.current.has(item.id));
+      if (fresh.length) setToasts((current) => [...fresh.slice(0, 3), ...current].slice(0, 3));
+    }
+    seen.current = ids;
+  }).catch(() => {});
   useEffect(() => {
     load();
-    const timer = window.setInterval(load, 60000);
+    const timer = window.setInterval(load, 30000);  // every 30 s so interview reminders show promptly
     return () => window.clearInterval(timer);
   }, []);
+  const dismiss = (id) => setToasts((current) => current.filter((toast) => toast.id !== id));
+  const linkIn = (text) => (String(text || '').match(/https?:\/\/\S+/) || [])[0];
   useEffect(() => {
     const close = (event) => { if (ref.current && !ref.current.contains(event.target)) setOpen(false); };
     document.addEventListener('pointerdown', close);
@@ -39,6 +53,29 @@ export default function NotificationBell() {
 
   return (
     <div className="relative" ref={ref}>
+      {/* Pop-up alerts (e.g. "Interview starts in 15 minutes") */}
+      {toasts.length > 0 && createPortal(
+        <div className="fixed right-4 top-20 z-[60] flex w-[min(380px,calc(100vw-32px))] flex-col gap-2" role="status" aria-live="polite">
+          {toasts.map((toast) => {
+            const link = linkIn(toast.body);
+            const urgent = /interview/i.test(toast.title);
+            return (
+              <div key={toast.id} className={`animate-fade-up rounded-2xl border bg-white p-4 shadow-2xl ${urgent ? 'border-blue-300 ring-4 ring-blue-100' : 'border-slate-200'}`}>
+                <div className="flex items-start gap-3">
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${urgent ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700'}`}>{urgent ? <Video size={17} /> : <Bell size={17} />}</span>
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className="font-bold text-slate-900">{toast.title}</p>
+                    <p className="mt-0.5 text-slate-600">{toast.body}</p>
+                    {link && <a href={link} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">Join meeting</a>}
+                  </div>
+                  <button type="button" onClick={() => dismiss(toast.id)} aria-label="Dismiss" className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X size={16} /></button>
+                </div>
+              </div>
+            );
+          })}
+        </div>,
+        document.body,
+      )}
       <button type="button" onClick={toggle} aria-label={`Notifications${data.unread ? ` (${data.unread} new)` : ''}`} aria-expanded={open}
         className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-blue-700">
         <Bell size={18} />
