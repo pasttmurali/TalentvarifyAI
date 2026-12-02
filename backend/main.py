@@ -1,3 +1,8 @@
+import sys as _sys
+from pathlib import Path as _Path
+# Allow both "uvicorn main:app" (from backend/) and "uvicorn backend.main:app" (from repo root, Render)
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+
 from fastapi import FastAPI, Form, File, UploadFile, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
