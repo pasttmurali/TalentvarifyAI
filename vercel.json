@@ -1,4 +1,4 @@
-{
+﻿{
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "npm install --prefix frontend",
@@ -7,11 +7,11 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://talentverify-backend.onrender.com/api/:path*"
+      "destination": "https://talentvarifyai-1.onrender.com/api/:path*"
     },
     {
       "source": "/uploads/:path*",
-      "destination": "https://talentverify-backend.onrender.com/uploads/:path*"
+      "destination": "https://talentvarifyai-1.onrender.com/uploads/:path*"
     },
     {
       "source": "/(.*)",
