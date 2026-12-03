@@ -38,6 +38,9 @@ import {
 } from 'lucide-react';
 import { apiForm, apiRequest } from '../services/api';
 import CvReviewModal from './CvReviewModal';
+
+const RECORD_PREVIEW = 2;   // work experience, education, projects, certificates shown before "See more"
+const SKILL_PREVIEW = 12;   // skill badges shown before "See more"
 import DeleteAccount from './DeleteAccount';
 
 export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
@@ -498,6 +501,10 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
     }
   };
 
+  const [showAllTech, setShowAllTech] = useState(false);
+  const [showAllGithubSkills, setShowAllGithubSkills] = useState(false);
+  const verifiedGithubSkills = (githubEvidence?.skill_evidence || []).filter((item) => isProfileTechnicalSkill(item.skill));
+  const [showAllSoft, setShowAllSoft] = useState(false);
   const techBadges = (form.technicalSkills || '').split(',').map((s) => s.trim()).filter(Boolean);
   const softBadges = (form.softSkills || '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -891,7 +898,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
                   Verified Technical Skills (Click for Evidence Drill-Down)
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {(githubEvidence.skill_evidence || []).filter((item) => isProfileTechnicalSkill(item.skill)).map((item, i) => (
+                  {(showAllGithubSkills ? verifiedGithubSkills : verifiedGithubSkills.slice(0, SKILL_PREVIEW)).map((item, i) => (
                     <button
                       key={i}
                       type="button"
@@ -905,6 +912,11 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
                       </span>
                     </button>
                   ))}
+                  {verifiedGithubSkills.length > SKILL_PREVIEW && (
+                    <button type="button" onClick={() => setShowAllGithubSkills((v) => !v)} className="rounded-xl border border-indigo-200 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50">
+                      {showAllGithubSkills ? 'Show less' : `+${verifiedGithubSkills.length - SKILL_PREVIEW} more`}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1032,7 +1044,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
                 <p className="mt-1 text-xs text-slate-500">Comma-separated technologies & tools</p>
                 {techBadges.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
-                    {techBadges.map((skill, i) => (
+                    {(showAllTech ? techBadges : techBadges.slice(0, SKILL_PREVIEW)).map((skill, i) => (
                       <span key={i} className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 border border-indigo-200/80 px-2.5 py-1 text-xs font-semibold text-indigo-700 transition hover:border-indigo-300">
                         {skill}
                         <button
@@ -1045,6 +1057,11 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
                         </button>
                       </span>
                     ))}
+                    {techBadges.length > SKILL_PREVIEW && (
+                      <button type="button" onClick={() => setShowAllTech((v) => !v)} className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-50">
+                        {showAllTech ? 'Show less' : `+${techBadges.length - SKILL_PREVIEW} more`}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1063,7 +1080,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
                 <p className="mt-1 text-xs text-slate-500">Comma-separated interpersonal & work skills</p>
                 {softBadges.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
-                    {softBadges.map((skill, i) => (
+                    {(showAllSoft ? softBadges : softBadges.slice(0, SKILL_PREVIEW)).map((skill, i) => (
                       <span key={i} className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition hover:border-emerald-300">
                         {skill}
                         <button
@@ -1076,6 +1093,11 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
                         </button>
                       </span>
                     ))}
+                    {softBadges.length > SKILL_PREVIEW && (
+                      <button type="button" onClick={() => setShowAllSoft((v) => !v)} className="rounded-lg border border-emerald-200 px-2.5 py-1 text-xs font-bold text-emerald-700 hover:bg-emerald-50">
+                        {showAllSoft ? 'Show less' : `+${softBadges.length - SKILL_PREVIEW} more`}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1399,7 +1421,7 @@ function StructuredSections({ data, token, onAdded }) {
   const [forms, setForms] = useState(empty);
   const [open, setOpen] = useState('');
   const [error, setError] = useState('');
-  const [expandedLists, setExpandedLists] = useState({ projects: false, certifications: false });
+  const [expandedLists, setExpandedLists] = useState({});
   const add = async (section) => {
     setError('');
     try {
@@ -1544,10 +1566,8 @@ function StructuredSections({ data, token, onAdded }) {
           )}
           <div className="mt-3 space-y-2">
             {(data?.[section.key] || []).length ? (
-              (section.key === 'projects' && !expandedLists.projects ? data[section.key].slice(0, 2)
-                : section.key === 'certifications' && !expandedLists.certifications ? data[section.key].slice(0, 2)
-                : data[section.key]).map((item, index) => (
-                <div key={item.id || index} className="flex min-w-0 flex-col rounded-lg bg-slate-50 p-3 text-sm text-slate-600 ring-1 ring-slate-100">
+              (expandedLists[section.key] ? data[section.key] : data[section.key].slice(0, RECORD_PREVIEW)).map((item, index) => (
+                <div key={item.id || index} className="flex min-w-0 flex-col gap-0.5 rounded-xl border-l-4 border-blue-400 bg-slate-50/80 py-3 pl-4 pr-3 text-sm text-slate-600 ring-1 ring-slate-100 [&_b]:text-slate-900">
                   {section.render(item)}
                   <small className="mt-1 break-words text-blue-600 [overflow-wrap:anywhere]">
                     {(item.sources || [item.source])
@@ -1560,14 +1580,9 @@ function StructuredSections({ data, token, onAdded }) {
             ) : (
               <p className="text-sm text-slate-400">{section.empty}</p>
             )}
-            {section.key === 'projects' && (data?.projects || []).length > 2 && (
-              <button type="button" onClick={() => setExpandedLists((current) => ({ ...current, projects: !current.projects }))} className="w-full rounded-lg border border-blue-200 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50">
-                {expandedLists.projects ? 'Show less' : `See more (${data.projects.length - 2})`}
-              </button>
-            )}
-            {section.key === 'certifications' && (data?.certifications || []).length > 2 && (
-              <button type="button" onClick={() => setExpandedLists((current) => ({ ...current, certifications: !current.certifications }))} className="w-full rounded-lg border border-blue-200 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50">
-                {expandedLists.certifications ? 'Show less' : `See more (${data.certifications.length - 2})`}
+            {(data?.[section.key] || []).length > RECORD_PREVIEW && (
+              <button type="button" onClick={() => setExpandedLists((current) => ({ ...current, [section.key]: !current[section.key] }))} className="w-full rounded-lg border border-blue-200 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50">
+                {expandedLists[section.key] ? 'Show less' : `See more (${data[section.key].length - RECORD_PREVIEW})`}
               </button>
             )}
           </div>

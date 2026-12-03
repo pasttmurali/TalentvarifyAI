@@ -283,38 +283,6 @@ export default function CandidateDashboard({ jobs = [], user, token, application
         finally { setCvReviewSaving(false); }
       }} />}
     {applications.length > 0 && <div className="flex justify-end"><button type="button" onClick={showApplications} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-100">My Applications ({applications.length})</button></div>}
-    {!hasProfileSkills && (
-      <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-5 text-amber-900 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 border border-amber-300 text-amber-700">
-            <AlertCircle size={22} />
-          </div>
-          <div>
-            <h4 className="font-bold text-base text-amber-950">Action Required: Missing Profile Skills or CV</h4>
-            <p className="text-xs text-amber-800 mt-0.5">
-              Please import your CV or add skills to your profile to perform AI job compatibility analysis.
-            </p>
-          </div>
-        </div>
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:shrink-0 sm:flex-row">
-          {onNavigateProfile && (
-            <button
-              onClick={onNavigateProfile}
-              className="rounded-xl border border-amber-400 bg-white px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100/50 transition shadow-sm"
-            >
-              ✏️ Go to Profile
-            </button>
-          )}
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-700 transition shadow-sm"
-          >
-            <Upload size={14} /> Import CV Now
-          </button>
-        </div>
-      </div>
-    )}
-
     <section>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h2 className="text-xl font-bold">Find your next role</h2><p className="mt-1 text-sm text-slate-500">Search by title, company, skill, or location.</p></div><form onSubmit={(event)=>{event.preventDefault();setSearchQuery(searchDraft);}} className="flex w-full max-w-xl gap-2"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18}/><input value={searchDraft} onChange={(e)=>setSearchDraft(e.target.value)} placeholder="Search jobs" className="h-11 w-full rounded-lg border border-slate-300 pl-10 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"/></div><button className="h-11 rounded-lg bg-slate-900 px-5 text-sm font-bold text-white hover:bg-slate-800">Search</button></form></div>
       <div className="flex gap-3 overflow-x-auto pb-2">{filteredJobs.map((job) => <button key={job.id} onClick={() => { setSelectedJobId(job.id); setResult(null); setApplied(false); }} className={`min-w-64 overflow-hidden rounded-lg border text-left transition ${selectedJob?.id === job.id ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 bg-white hover:border-slate-300'}`}><JobImage src={job.imageUrl} title={job.title} className="h-28 w-full"/><div className="p-4"><p className="font-bold">{job.title}</p><p className="mt-1 text-sm text-slate-500">{job.company} · {job.location}</p><div className="mt-3 flex gap-2"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold">{job.type}</span><span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700">{Number(job.experience || 0)}+ yrs</span></div></div></button>)}{!filteredJobs.length&&<div className="w-full rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">No jobs match “{searchQuery}”.</div>}</div>
@@ -331,16 +299,24 @@ export default function CandidateDashboard({ jobs = [], user, token, application
       <h2 ref={jobDetailsRef} className="scroll-mt-24 text-xl font-bold">{selectedJob?.title || 'Select a job'}</h2><p className="mt-1 text-slate-500">{selectedJob ? `${selectedJob.company} · ${selectedJob.location}` : 'No available job selected'}</p><p className="mt-3 text-sm font-semibold text-slate-700">Experience: {Number(selectedJob?.experience || 0)}+ years required <span className="font-normal text-slate-400">· You have {Number(user.experience || 0)} years</span></p>
       {selectedJob?.description&&<p className="mt-4 text-sm leading-6 text-slate-600">{selectedJob.description}</p>}
       <div className="my-6"><h3 className="mb-2 text-sm font-semibold">Required Skills</h3><div className="flex flex-wrap gap-2">{jobSkills.split(',').map((skill)=><span key={skill} className="rounded-full bg-slate-100 px-2 py-1 text-xs">{skill.trim()}</span>)}</div></div>
-      <div className="border-t pt-6"><div className="mb-2 flex items-center justify-between"><label className="text-sm font-semibold">CV upload <span className="font-normal text-slate-400">(optional)</span></label><span className="text-xs text-slate-400">Profile is used without a CV</span></div>
+      <div className={`mt-2 rounded-2xl border p-4 sm:p-5 ${hasProfileSkills ? 'border-slate-200 bg-slate-50/60' : 'border-amber-300 bg-amber-50/80'}`}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <label className="flex items-center gap-2 text-sm font-bold text-slate-900"><FileText size={16} className={hasProfileSkills ? 'text-blue-600' : 'text-amber-600'} /> Your CV</label>
+          {hasProfileSkills
+            ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">Profile ready</span>
+            : <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-300">Needed before you can apply</span>}
+        </div>
+        {!hasProfileSkills && <p className="mb-3 flex items-start gap-2 text-xs leading-5 text-amber-900"><AlertCircle size={15} className="mt-0.5 shrink-0" /> Your profile has no skills yet. Upload your CV once, or add skills on your profile, to get a match score.</p>}
+        {hasProfileSkills && user.cvFileName && <p className="mb-3 text-xs leading-5 text-slate-500">Current CV: <b className="text-slate-700">{user.cvFileName}</b>{user.cvImportedAt ? ` · uploaded ${new Date(user.cvImportedAt).toLocaleDateString()}` : ''}. Upload again only if your CV has changed.</p>}
         <input ref={fileInputRef} type="file" accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.webp" className="hidden" onChange={(e)=>handleImport(e.target.files?.[0])}/>
-        <button type="button" disabled={importing} onClick={()=>fileInputRef.current?.click()} onDragOver={(e)=>e.preventDefault()} onDrop={(e)=>{e.preventDefault();handleImport(e.dataTransfer.files?.[0]);}} className="w-full rounded-xl border-2 border-dashed border-blue-200 bg-blue-50/60 p-6 disabled:opacity-60">{importing?<Loader2 className="mx-auto mb-2 animate-spin text-blue-600"/>:<Upload className="mx-auto mb-2 text-blue-600"/>}
+        <button type="button" disabled={importing} onClick={()=>fileInputRef.current?.click()} onDragOver={(e)=>e.preventDefault()} onDrop={(e)=>{e.preventDefault();handleImport(e.dataTransfer.files?.[0]);}} className={`w-full rounded-xl border-2 border-dashed bg-white p-6 transition disabled:opacity-60 ${hasProfileSkills ? 'border-blue-200 hover:border-blue-400 hover:bg-blue-50/50' : 'border-amber-300 hover:border-amber-500 hover:bg-amber-50'}`}>{importing?<Loader2 className="mx-auto mb-2 animate-spin text-blue-600"/>:<Upload className={`mx-auto mb-2 ${hasProfileSkills ? 'text-blue-600' : 'text-amber-600'}`}/>}
         {importing ? (
           <>
             <p className="text-sm font-bold">{['Reading CV document…','Gemini AI extracting skills & experience…','Extracting languages, certifications & projects…','Building your profile — almost done…'][importStep]}</p>
             <p className="mt-1 text-xs text-blue-500 font-medium">⏱ {importElapsed}s · Usually 15–30 seconds</p>
           </>
         ) : (
-          <p className="text-sm font-bold">Drop CV or click to browse</p>
+          <p className="text-sm font-bold">{user.cvFileName ? 'Upload a new CV' : 'Drop your CV or click to browse'}</p>
         )}
         <p className="mt-1 text-xs text-slate-500">PDF, DOCX, TXT or image · Max 10 MB</p></button>
         {fileName&&<div className="mt-3 flex items-center gap-2 rounded-lg bg-green-50 p-3 text-sm text-green-800"><FileText size={18}/><span className="flex-1 truncate font-semibold">{fileName}</span><button onClick={()=>{setFileName('');setCvText('');setResult(null);}}><X size={16}/></button></div>}
@@ -412,33 +388,8 @@ export default function CandidateDashboard({ jobs = [], user, token, application
       <ResultBox title="Strongest Matches" text={result.strongest_matches?.map((s) => skillLabel(s, jobSkills)).join(', ')||'No strong match evidence identified'} color="green"/>
       <ResultBox title="Recommendation" text={result.recommendation?.reason||'Manual review recommended'} color="blue"/>
       <button onClick={confirmApplication} disabled={existingApplication||applied} className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 py-3 font-bold text-white hover:bg-slate-800 disabled:bg-green-600"><CheckCircle size={18}/>{existingApplication||applied?'Application submitted':'Confirm Application'}</button>
-    </div> : !hasProfileSkills && !existingApplication && !applied ? (
-      <div className="flex min-h-96 flex-col items-center justify-center rounded-xl border border-amber-200 bg-amber-50/60 p-6 text-center shadow-sm">
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 border border-amber-300 text-amber-700">
-          <AlertCircle size={32} />
-        </div>
-        <h3 className="font-bold text-base text-amber-950">Skills or CV Required</h3>
-        <p className="mt-2 max-w-sm text-xs text-amber-800 leading-relaxed">
-          Match score cannot be calculated because your profile has no skills listed. Please add your technical and soft skills to your profile or upload a CV.
-        </p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-          {onNavigateProfile && (
-            <button
-              onClick={onNavigateProfile}
-              className="rounded-xl border border-amber-400 bg-white px-4 py-2.5 text-xs font-bold text-amber-900 hover:bg-amber-100/50 transition shadow-sm"
-            >
-              ✏️ Add Skills to Profile
-            </button>
-          )}
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-amber-700 transition shadow-sm"
-          >
-            <Upload size={14} /> Upload CV Now
-          </button>
-        </div>
-      </div>
-    ) : <div className="flex min-h-96 flex-col items-center justify-center rounded-xl border bg-slate-50 p-6 text-center"><FileText className="mb-4 text-slate-300" size={48}/><h3 className="font-bold text-slate-500">{existingApplication || applied ? 'Application Already Submitted' : 'Ready to Apply'}</h3><p className="mt-2 max-w-sm text-slate-400">{existingApplication || applied ? 'You have already applied for this position. You can track your status in My Applications below.' : 'Your saved profile and experience will be analyzed automatically. Uploading a CV is optional.'}</p></div>}
+    </div> : existingApplication || applied ? <div className="flex min-h-96 flex-col items-center justify-center rounded-xl border bg-slate-50 p-6 text-center"><FileText className="mb-4 text-slate-300" size={48}/><h3 className="font-bold text-slate-500">Application Already Submitted</h3><p className="mt-2 max-w-sm text-slate-400">You have already applied for this position. You can track your status in My Applications below.</p></div>
+    : <ApplyGuide hasProfileSkills={hasProfileSkills} hasCv={Boolean(user.cvFileName)} onUpload={() => fileInputRef.current?.click()} onNavigateProfile={onNavigateProfile} />}
     </div>
     
     {alreadyAppliedModal && (
@@ -628,4 +579,33 @@ function ApplicationStatus({ applications, jobs, onWithdraw }) {
     <div className="grid gap-3">{applications.map((application)=>{const job=jobs.find((item)=>item.id===application.jobId);const expanded=expandedId===application.id;return <article key={application.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"><div className="grid gap-4 p-5 sm:grid-cols-[1fr_auto] sm:items-center"><div className="flex gap-4"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><Briefcase size={21}/></div><div><h3 className="font-bold text-slate-900">{application.jobTitle||job?.title}</h3><p className="mt-1 text-sm text-slate-500">{application.company||job?.company}</p><div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500"><span className="flex items-center gap-1"><MapPin size={13}/>{application.location||job?.location}</span><span className="flex items-center gap-1"><Clock3 size={13}/>Applied {new Date(application.appliedAt).toLocaleDateString()}</span><span className="font-bold text-blue-700">{fmt(application.score)}% match</span></div></div></div><div className="flex flex-wrap items-center gap-2 sm:justify-end"><span className="w-fit rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700">{application.status}</span><button onClick={()=>setProgressId(progressId===application.id?null:application.id)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white">{progressId===application.id?'Hide progress':'Track progress'}</button><button onClick={()=>setExpandedId(expanded?null:application.id)} className="rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50">{expanded?'Hide Details':'Review Details'}</button><button onClick={()=>setPendingWithdrawal(application)} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">Withdraw Application</button></div></div>{progressId===application.id&&<ApplicationJourney applicationId={application.id} candidateName={application.candidateSnapshot?.name}/>}{expanded&&<ApplicationReview application={application}/>}</article>})}{!applications.length&&<div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center"><Briefcase className="mx-auto text-slate-300" size={32}/><p className="mt-3 font-semibold text-slate-600">No applications yet</p><p className="mt-1 text-sm text-slate-400">Analyze a role and confirm your first application.</p></div>}</div>
     {pendingWithdrawal && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="withdraw-title"><div className="w-full max-w-md rounded-lg bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h3 id="withdraw-title" className="font-bold text-slate-900">Withdraw Application</h3><button onClick={()=>setPendingWithdrawal(null)} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Close"><X size={19}/></button></div><div className="p-5"><p className="text-sm leading-6 text-slate-600">Are you sure you want to withdraw your application for <strong className="text-slate-900">{pendingWithdrawal.jobTitle}</strong>? This application record will be removed.</p><div className="mt-6 flex justify-end gap-3"><button onClick={()=>setPendingWithdrawal(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancel</button><button onClick={confirmWithdrawal} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Withdraw Application</button></div></div></div></div>}
   </section>;
+}
+
+
+/** Right-hand guide shown before analysing: how the CV, profile and Apply steps fit together. */
+function ApplyGuide({ hasProfileSkills, hasCv, onUpload, onNavigateProfile }) {
+  const steps = [
+    ['Upload your CV once', 'AI reads your details, skills, experience, projects and certificates. It is saved to your profile and used for every job: no need to upload it again for each application.', hasCv],
+    ['Check and save', 'Review what was extracted, fix anything wrong, then save it to your profile.', hasProfileSkills],
+    ['Edit any time', 'On your Profile you can add skills, jobs, projects or certificates manually, and remove anything that is wrong.', false],
+    ['Analyze & Apply', 'Pick a job and click Analyze & Apply to see your match score, then confirm your application.', false],
+  ];
+  return (
+    <div className="flex min-h-96 flex-col rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+      <p className="text-xs font-bold uppercase tracking-wider text-blue-600">How to apply</p>
+      <h3 className="mt-1 text-lg font-extrabold text-slate-900">Your profile does the work</h3>
+      <ol className="mt-5 space-y-4">
+        {steps.map(([title, text, done], index) => (
+          <li key={title} className="flex gap-3">
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${done ? 'bg-emerald-500 text-white' : 'bg-blue-50 text-blue-700 ring-1 ring-blue-200'}`}>{done ? <CheckCircle size={16} /> : index + 1}</span>
+            <div><p className="font-bold text-slate-900">{title}</p><p className="mt-0.5 text-sm leading-6 text-slate-500">{text}</p></div>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-auto flex flex-wrap gap-2 pt-6">
+        {!hasCv && <button type="button" onClick={onUpload} className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700"><Upload size={15} /> Upload CV</button>}
+        {onNavigateProfile && <button type="button" onClick={onNavigateProfile} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">Edit profile manually</button>}
+      </div>
+    </div>
+  );
 }

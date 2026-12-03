@@ -181,3 +181,18 @@ Documented in RELEASE_NOTES_2026-11.md, under *Pre-production hardening*:
 - Checked on a real two-page CV: 4 jobs, 1 degree, 4 projects, 4 certificates (with links),
   2 referees, 87 technical, 8 soft and 5 programming skills, all matching the PDF.
 - Tests: `backend/tests/test_cv_completeness.py`.
+
+## 10. Profile and apply screen
+- **CV save fix.** Saving failed for CVs with more than 80 technical skills ("can have at most
+  80 items"), so the review popup stayed open. Limits are now 200 technical, 60 soft and 250
+  combined skills. Verified with a real CV that has 87 technical skills.
+- **Profile page: See more everywhere.** Work experience, education, projects and certificates
+  show 2 items each, and skill lists and GitHub-verified skills show 12, followed by **See more**
+  or **+N more**. Record cards have a cleaner layout.
+- **Apply screen.**
+  - One CV card on the left. It is amber with "Needed before you can apply" when the profile has
+    no skills, and otherwise shows the current CV file and upload date.
+  - The separate orange banner and orange right-hand panel were removed.
+  - The right side now shows a **How to apply** guide: upload the CV once, check and save, edit
+    or remove items manually on the Profile at any time, then Analyze & Apply. Completed steps
+    get a green tick.

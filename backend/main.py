@@ -409,9 +409,11 @@ def clean_profile_changes(changes):
         cleaned["phone"] = clean_phone(cleaned["phone"])
     if "experience" in cleaned:
         cleaned["experience"] = clean_number(cleaned["experience"], "Experience", minimum=0, maximum=60)
+    # Experienced candidates' CVs often list 80+ technical skills, so the limits are generous
+    item_limits = {"technicalSkills": 200, "softSkills": 60, "skills": 250, "preferredRoles": 30}
     for key, label in (("technicalSkills", "Technical skills"), ("softSkills", "Soft skills"), ("skills", "Skills"), ("preferredRoles", "Preferred roles")):
         if key in cleaned:
-            cleaned[key] = ", ".join(clean_list(cleaned[key], label, max_items=80, max_item_len=60))
+            cleaned[key] = ", ".join(clean_list(cleaned[key], label, max_items=item_limits[key], max_item_len=60))
     for key in ("linkedinUrl", "githubUrl"):
         if key in cleaned and cleaned[key]:
             value = clean_text(cleaned[key], key, 300)
