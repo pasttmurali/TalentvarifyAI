@@ -323,6 +323,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       setCvReview(null);
     } catch (error) {
       setCvError(error.message || 'Could not save your profile.');
+      throw error;   // shown inside the review popup too
     } finally {
       setCvReviewSaving(false);
     }

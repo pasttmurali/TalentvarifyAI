@@ -382,6 +382,16 @@ def clean_job_fields(data, user):
     }
 
 
+def text_is_glued(text):
+    """True when a PDF's text layer lost its spaces ("MachineLearningEngineerbuilding…"), which
+    designed CVs often produce. Such PDFs are read visually by Gemini instead."""
+    words = re.findall(r"[A-Za-z]+", text or "")
+    if len(words) < 20:
+        return False
+    long_words = sum(1 for word in words if len(word) >= 20)
+    return long_words / len(words) > 0.04
+
+
 def clean_profile_changes(changes):
     """Clean every profile field that is being changed (length, HTML, spam, duplicates, formats)."""
     text_limits = {"name": (100, 2), "location": (120, 0), "headline": (150, 0), "company": (120, 0),
@@ -1758,7 +1768,7 @@ async def import_cv(file: UploadFile = File(...), token: str = ""):
     # Image-based PDFs (scans, Canva/Photoshop exports) yield little or garbled text. When a
     # PDF gives fewer than 80 words, send the PDF itself to Gemini as well so the visual
     # content is read; the small amount of text is still included as a hint.
-    is_scanned_pdf = (extension == ".pdf" and (len(text.split()) < 80 or len(text) < 400))
+    is_scanned_pdf = (extension == ".pdf" and (len(text.split()) < 80 or len(text) < 400 or text_is_glued(text)))
     use_visual_mode = bool(media_mime_type and (extension != ".pdf" or is_scanned_pdf))
     effective_media_data = content if use_visual_mode else None
     effective_media_mime = media_mime_type if use_visual_mode else None

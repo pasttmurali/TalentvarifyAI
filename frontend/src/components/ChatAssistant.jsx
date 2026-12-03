@@ -79,6 +79,15 @@ export default function ChatAssistant({ token = '', user = null }) {
   const dragRef = useRef(null);
   const [position, setPosition] = useState(readPosition); // null = default bottom-right spot
   const [dragging, setDragging] = useState(false);
+  // Hide the launcher while a popup is open, so it never sits on top of the popup's buttons
+  const [modalOpen, setModalOpen] = useState(false);
+  useEffect(() => {
+    const check = () => setModalOpen(Boolean(document.querySelector('[aria-modal="true"]')));
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
 
   // Keep the panel fully on screen
   const clamp = (x, y) => {
@@ -170,6 +179,8 @@ export default function ChatAssistant({ token = '', user = null }) {
   const reset = () => { setMessages([]); setSuggestions([]); };
 
   const chips = messages.length ? suggestions : STARTERS[audience];
+
+  if (modalOpen && !open) return null;   // don't cover popup buttons (e.g. "Save to profile")
 
   return (
     <>

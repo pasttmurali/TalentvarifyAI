@@ -279,7 +279,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
           await onSaveProfile(finalUpdate);
           setMessage(`CV details checked and saved: ${finalUpdate.technicalSkills.split(',').filter((x) => x.trim()).length} technical and ${finalUpdate.softSkills.split(',').filter((x) => x.trim()).length} soft skills.`);
           setCvReview(null);
-        } catch (err) { setError(err.message || 'Could not save your profile.'); }
+        } catch (err) { setError(err.message || 'Could not save your profile.'); throw err; }
         finally { setCvReviewSaving(false); }
       }} />}
     {applications.length > 0 && <div className="flex justify-end"><button type="button" onClick={showApplications} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-100">My Applications ({applications.length})</button></div>}
