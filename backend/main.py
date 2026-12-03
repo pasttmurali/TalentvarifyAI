@@ -388,8 +388,11 @@ def text_is_glued(text):
     words = re.findall(r"[A-Za-z]+", text or "")
     if len(words) < 20:
         return False
-    long_words = sum(1 for word in words if len(word) >= 20)
-    return long_words / len(words) > 0.04
+    # Glued tokens are very long ("Boostedmodelperformanceinproduction") or join capitalised words
+    # ("SeniorMachineLearningEngineer"). Real words like "internationalization" are neither.
+    glued = {word for word in words
+             if len(word) >= 25 or (len(word) >= 15 and len(re.findall(r"[a-z][A-Z]", word)) >= 2)}
+    return len(glued) >= 4
 
 
 def clean_profile_changes(changes):
