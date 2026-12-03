@@ -36,19 +36,26 @@ class ErrorBoundary extends React.Component {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6">
         <section className="w-full max-w-lg rounded-2xl bg-white p-8 text-center shadow-2xl">
-          <h1 className="text-2xl font-bold text-slate-900">TalentVerifyAI could not start</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Something went wrong</h1>
           <p className="mt-3 text-sm leading-6 text-slate-600">
-            Clear this site's browser data, reload the page, and restart the app with <code className="rounded bg-slate-100 px-1.5 py-1">npm.cmd run dev</code> if needed.
+            This page hit an unexpected problem. Your data is safe. Please reload the page; if it happens again, sign out and sign in again.
           </p>
-          <button type="button" onClick={() => window.location.reload()} className="mt-6 rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700">
-            Reload page
-          </button>
-          <details className="mt-6 text-left text-xs text-slate-500">
-            <summary className="cursor-pointer font-semibold">Technical details</summary>
-            <pre className="mt-2 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-100 p-3">
-              {String(this.state.error?.message || this.state.error)}
-            </pre>
-          </details>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <button type="button" onClick={() => window.location.reload()} className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700">
+              Reload page
+            </button>
+            <button type="button" onClick={() => { window.location.href = '/'; }} className="rounded-xl border border-slate-200 px-5 py-3 font-semibold text-slate-700 hover:bg-slate-50">
+              Go to home
+            </button>
+          </div>
+          {import.meta.env.DEV && (
+            <details className="mt-6 text-left text-xs text-slate-500">
+              <summary className="cursor-pointer font-semibold">Technical details (development only)</summary>
+              <pre className="mt-2 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-100 p-3">
+                {String(this.state.error?.message || this.state.error)}
+              </pre>
+            </details>
+          )}
         </section>
       </main>
     )

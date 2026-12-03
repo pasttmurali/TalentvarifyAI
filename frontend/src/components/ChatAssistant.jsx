@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bot, GripHorizontal, Loader2, MessageCircle, RotateCcw, Send, Sparkles, X } from 'lucide-react';
-import { apiRequest } from '../services/api';
+import { apiRequest, friendlyError } from '../services/api';
 
 const STORAGE_KEY = 'tv_chat_history';
 const POSITION_KEY = 'tv_chat_position';
@@ -170,7 +170,7 @@ export default function ChatAssistant({ token = '', user = null }) {
       setSuggestions(result.suggestions || []);
       if (!open) setUnread(true);
     } catch (error) {
-      setMessages((current) => [...current, { role: 'assistant', content: error.message || 'Sorry, something went wrong. Please try again.', error: true }]);
+      setMessages((current) => [...current, { role: 'assistant', content: friendlyError(error) || 'Sorry, something went wrong. Please try again.', error: true }]);
     } finally {
       setSending(false);
     }

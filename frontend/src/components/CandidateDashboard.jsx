@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Briefcase, CheckCircle, Clock3, FileText, Loader2, MapPin, Search, Target, Upload, X } from 'lucide-react';
-import { apiForm, apiRequest } from '../services/api';
+import { apiForm, apiRequest, friendlyError } from '../services/api';
 import ApplicationJourney from './ApplicationJourney';
 import CvReviewModal from './CvReviewModal';
 import JobImage from './JobImage';
@@ -168,7 +168,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
         fileName: imported.filename || file.name,
         records: { experience: extracted.experience || [], education: extracted.education || [], projects: extracted.projects || [], certifications: extracted.certifications || [], references: extracted.references || [] },
       });
-    } catch (err) { setError(err.message || 'CV processing failed. Please check the backend.'); }
+    } catch (err) { setError(friendlyError(err) || 'CV processing failed. Please check the backend.'); }
     finally {
       setImporting(false);
       clearInterval(importStepTimer); clearInterval(importElapsedTimer);
@@ -216,7 +216,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
     try {
       const analysis = await apiRequest(`/api/jobs/${selectedJob.id}/candidate-evaluation?token=${encodeURIComponent(token)}`, { method: 'POST' });
       setResult(analysis);
-    } catch (err) { setError(err.message || 'Could not connect to the analysis service.'); }
+    } catch (err) { setError(friendlyError(err) || 'Could not connect to the analysis service.'); }
     finally { setLoading(false); }
   };
 
@@ -250,7 +250,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
       setTimeout(() => applicationsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     } catch (err) {
       setApplied(false);
-      setError(err.message || 'Application could not be submitted.');
+      setError(friendlyError(err) || 'Application could not be submitted.');
     } finally { setLoading(false); }
   };
 
@@ -267,7 +267,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
     try {
       await apiRequest(`/api/candidates/me/skills?skill=${encodeURIComponent(skillToRemove)}&kind=${kind}&token=${encodeURIComponent(token)}`, { method: 'DELETE' });
       await onSaveProfile({ [key]: updatedStr, skills: combined });
-    } catch (error) { setError(error.message); }
+    } catch (error) { setError(friendlyError(error)); }
   };
 
   return <div className="min-w-0 space-y-6 sm:space-y-8">
@@ -279,7 +279,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
           await onSaveProfile(finalUpdate);
           setMessage(`CV details checked and saved: ${finalUpdate.technicalSkills.split(',').filter((x) => x.trim()).length} technical and ${finalUpdate.softSkills.split(',').filter((x) => x.trim()).length} soft skills.`);
           setCvReview(null);
-        } catch (err) { setError(err.message || 'Could not save your profile.'); throw err; }
+        } catch (err) { setError(friendlyError(err) || 'Could not save your profile.'); throw err; }
         finally { setCvReviewSaving(false); }
       }} />}
     {applications.length > 0 && <div className="flex justify-end"><button type="button" onClick={showApplications} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-100">My Applications ({applications.length})</button></div>}

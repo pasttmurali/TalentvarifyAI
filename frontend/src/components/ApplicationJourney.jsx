@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CalendarClock, CheckCircle2, Circle, Clock, FileSignature, Lightbulb, Loader2, Printer, Timer, Video, X, XCircle } from 'lucide-react';
-import { apiRequest } from '../services/api';
+import { apiRequest, friendlyError } from '../services/api';
 import { revealOnOpen } from '../services/format';
 
 const PREP_TIPS = {
@@ -38,7 +38,7 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
     setStarted(true);
     apiRequest(`/api/applications/${applicationId}/assessment/start`, { method: 'POST' })
       .then((data) => { setTest(data); setSecondsLeft(data.seconds_left); })
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(friendlyError(e)));
   };
 
   const submit = async () => {
@@ -47,7 +47,7 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
     try {
       const data = await apiRequest(`/api/applications/${applicationId}/assessment/submit`, { method: 'POST', body: JSON.stringify({ answers }) });
       setResult(data); onSubmitted();
-    } catch (e) { setError(e.message); submittedRef.current = false; } finally { setSubmitting(false); }
+    } catch (e) { setError(friendlyError(e)); submittedRef.current = false; } finally { setSubmitting(false); }
   };
 
   useEffect(() => {
@@ -197,13 +197,13 @@ export default function ApplicationJourney({ applicationId, candidateName }) {
   const [testOpen, setTestOpen] = useState(false);
   const [responding, setResponding] = useState(false);
 
-  const load = () => apiRequest(`/api/applications/${applicationId}/journey`).then(setJourney).catch((e) => setError(e.message));
+  const load = () => apiRequest(`/api/applications/${applicationId}/journey`).then(setJourney).catch((e) => setError(friendlyError(e)));
   useEffect(() => { load(); }, [applicationId]);
 
   const respond = async (accept) => {
     setResponding(true);
     try { await apiRequest(`/api/applications/${applicationId}/offer/respond`, { method: 'POST', body: JSON.stringify({ accept }) }); await load(); }
-    catch (e) { setError(e.message); } finally { setResponding(false); }
+    catch (e) { setError(friendlyError(e)); } finally { setResponding(false); }
   };
 
   if (error) return <p className="border-t border-slate-200 bg-slate-50 px-5 py-4 text-sm text-red-600">{error}</p>;

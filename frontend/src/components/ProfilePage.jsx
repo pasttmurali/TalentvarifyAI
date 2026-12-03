@@ -36,7 +36,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { apiForm, apiRequest } from '../services/api';
+import { apiForm, apiRequest, friendlyError } from '../services/api';
 import CvReviewModal from './CvReviewModal';
 
 const RECORD_PREVIEW = 2;   // work experience, education, projects, certificates shown before "See more"
@@ -111,7 +111,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       const data = new FormData(); data.append('file', file);
       const result = await apiForm(`/api/profile/photo?token=${encodeURIComponent(token)}`, data);
       setProfilePhotoUrl(result.profilePhotoUrl);
-    } catch (error) { setPhotoError(error.message); }
+    } catch (error) { setPhotoError(friendlyError(error)); }
     finally { setPhotoUploading(false); }
   };
 
@@ -156,7 +156,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       await onSave({ githubUrl: evidence.github_url });
       loadData();
     } catch (error) {
-      setGithubError(error.message);
+      setGithubError(friendlyError(error));
     } finally {
       setGithubLoading(false);
     }
@@ -175,7 +175,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       await onSave({ linkedinUrl: verification.url });
       loadData();
     } catch (error) {
-      setLinkedinError(error.message);
+      setLinkedinError(friendlyError(error));
     } finally {
       setLinkedinLoading(false);
     }
@@ -188,7 +188,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       const result = await apiRequest(`/api/candidates/me/linkedin/connect?token=${encodeURIComponent(token)}`, { method: 'POST' });
       window.location.assign(result.authorization_url);
     } catch (error) {
-      setLinkedinError(error.message);
+      setLinkedinError(friendlyError(error));
       // Keep the last API-verified snapshot visible when LinkedIn is unavailable.
       setLinkedinLoading(false);
     }
@@ -204,7 +204,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       update('portfolioUrl', evidence.portfolio_url);
       await onSave({ portfolioUrl: evidence.portfolio_url });
       loadData();
-    } catch (error) { setPortfolioError(error.message); }
+    } catch (error) { setPortfolioError(friendlyError(error)); }
     finally { setPortfolioLoading(false); }
   };
 
@@ -325,7 +325,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       setCvMessage(`CV details checked and saved: ${tech} technical and ${softCount} soft skills.`);
       setCvReview(null);
     } catch (error) {
-      setCvError(error.message || 'Could not save your profile.');
+      setCvError(friendlyError(error) || 'Could not save your profile.');
       throw error;   // shown inside the review popup too
     } finally {
       setCvReviewSaving(false);
@@ -433,7 +433,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       });
       loadData();
     } catch (err) {
-      setCvError(err.message || 'CV processing failed. Please check the backend.');
+      setCvError(friendlyError(err) || 'CV processing failed. Please check the backend.');
     } finally {
       setCvImporting(false);
       clearInterval(stepTimer);
@@ -495,7 +495,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       setCvMessage('Profile reset successfully.');
     } catch (error) {
       console.error('Profile reset error:', error);
-      setCvError(error.message || 'Profile reset failed.');
+      setCvError(friendlyError(error) || 'Profile reset failed.');
     } finally {
       setResettingProfile(false);
     }
@@ -515,7 +515,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       update('technicalSkills', updatedList.join(', '));
       await onSave({ technicalSkills: updatedList.join(', '), softSkills: form.softSkills });
       loadData();
-    } catch (error) { setCvError(error.message); }
+    } catch (error) { setCvError(friendlyError(error)); }
   };
 
   const removeSoftSkill = async (skillToRemove) => {
@@ -525,7 +525,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       update('softSkills', updatedList.join(', '));
       await onSave({ technicalSkills: form.technicalSkills, softSkills: updatedList.join(', ') });
       loadData();
-    } catch (error) { setCvError(error.message); }
+    } catch (error) { setCvError(friendlyError(error)); }
   };
 
   return (
@@ -1444,7 +1444,7 @@ function StructuredSections({ data, token, onAdded }) {
       setForms((current) => ({ ...current, [section]: empty[section] }));
       setOpen('');
     } catch (err) {
-      setError(err.message);
+      setError(friendlyError(err));
     }
   };
   const sections = [

@@ -33,6 +33,54 @@ function extractToken(path) {
   return { path: rest ? `${base}?${rest}` : base, token };
 }
 
+const STATUS_MESSAGES = {
+  400: 'This request could not be processed. Please check your input and try again.',
+  401: 'Your session has ended. Please sign in again.',
+  403: "You don't have permission to do this.",
+  404: "We couldn't find what you were looking for.",
+  408: 'The request took too long. Please try again.',
+  409: 'This conflicts with existing data. Please refresh and try again.',
+  413: 'The file is too large.',
+  415: "This file type isn't supported.",
+  422: 'Some details are missing or invalid. Please check and try again.',
+  429: 'Too many attempts. Please wait a moment and try again.',
+  500: 'Something went wrong on our side. Please try again in a moment.',
+  502: 'A service we depend on did not respond. Please try again in a moment.',
+  503: 'The service is temporarily unavailable. Please try again in a moment.',
+  504: 'The request timed out. Please try again in a moment.',
+};
+
+// Words that only appear in technical/internal errors (stack traces, provider or database errors)
+const TECHNICAL = /traceback|exception|errno|\w+error\b|nonetype|undefined|null|object has no attribute|pymongo|mongodb|gemini|openai|api[ _-]?key|quota|location is not supported|ssl|certificate|timed out|http \d{3}|status code|json|unexpected token|failed to fetch|networkerror|<\/?[a-z]+|\.py\b|\{["']/i;
+
+/** The message a user should see for an HTTP status and the server's detail text. */
+export function userMessage(status, detail = '') {
+  const text = String(detail || '').trim();
+  const fallback = STATUS_MESSAGES[status] || (status >= 500 ? STATUS_MESSAGES[500] : STATUS_MESSAGES[400]);
+  if (!text || text.length > 400 || TECHNICAL.test(text)) return fallback;
+  return text;
+}
+
+/**
+ * Safe text for any caught error. API errors are already friendly; other errors (JavaScript
+ * crashes, browser errors) are checked so internal text like "Cannot read properties of
+ * undefined" is never shown.
+ */
+export function friendlyError(error, fallback = 'Something went wrong. Please try again.') {
+  if (!error) return fallback;
+  const text = String(error.message || error || '').trim();
+  if (error.status) return text || fallback;
+  if (!text || text.length > 300 || TECHNICAL.test(text) || /cannot read|is not a function|is not defined|unexpected/i.test(text)) return fallback;
+  return text;
+}
+
+function makeError(status, detail, errorId) {
+  const error = new Error(userMessage(status, detail));
+  error.status = status;
+  if (errorId) error.errorId = errorId;
+  return error;
+}
+
 export async function apiRequest(path, options = {}) {
   let response;
 
@@ -75,23 +123,23 @@ export async function apiRequest(path, options = {}) {
 
   // STEP 3: Read and Parse the Response Body
   // We read as plain text first so if the server returns non-JSON or HTML, we don't crash unexpectedly
-  const text = await response.text();
+  let text = '';
+  try { text = await response.text(); } catch { text = ''; }
   let data = {};
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
-    throw new Error(text || `The server returned an invalid response (${response.status}).`);
+    // Non-JSON (e.g. an HTML error page from a proxy): never show the raw text to users
+    if (!response.ok) throw makeError(response.status, '');
+    throw makeError(500, '');
   }
 
   // STEP 4: Handle Non-OK HTTP Status Codes (4xx, 5xx)
-  // WHY THIS STEP: FastAPI returns validation errors in a standard 'detail' field.
-  // We extract and format these into human-readable messages so the UI displays helpful feedback.
+  // The backend already sends friendly messages; userMessage() is a second safety net so raw
+  // technical text can never reach the screen.
   if (!response.ok) {
-    const validation = Array.isArray(data.detail)
-      ? data.detail.map((item) => item.msg).join(', ')
-      : data.detail;
-    const error = new Error(validation || data.message || `Request failed (${response.status}).`);
-    error.status = response.status;
+    const detail = Array.isArray(data.detail) ? data.detail.map((item) => item.msg).join(', ') : data.detail;
+    const error = makeError(response.status, detail || data.message || '', data.error_id);
     error.data = data;
     throw error;
   }

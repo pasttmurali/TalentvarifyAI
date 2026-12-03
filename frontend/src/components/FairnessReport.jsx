@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, Loader2, Scale } from 'lucide-react';
-import { apiRequest } from '../services/api';
+import { apiRequest, friendlyError } from '../services/api';
 
 function Stat({ label, value, tone = 'text-slate-900' }) {
   return (
@@ -29,7 +29,7 @@ export default function FairnessReport({ jobId = 'all' }) {
 
   useEffect(() => {
     setReport(null); setError('');
-    apiRequest(`/api/fairness-report?job_id=${encodeURIComponent(jobId)}`).then(setReport).catch((e) => setError(e.message));
+    apiRequest(`/api/fairness-report?job_id=${encodeURIComponent(jobId)}`).then(setReport).catch((e) => setError(friendlyError(e)));
   }, [jobId]);
 
   if (error) return <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>;

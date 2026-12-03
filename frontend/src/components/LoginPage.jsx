@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Briefcase, Eye, EyeOff, KeyRound, Mail, ShieldCheck, User } from 'lucide-react';
 import BrandLogo from './BrandLogo';
-import { apiRequest } from '../services/api';
+import { apiRequest, friendlyError } from '../services/api';
 
 const emailPattern = /^\S+@\S+\.\S+$/;
 
@@ -65,7 +65,7 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
               setNotice('Google verified your name and email. Add your company details to finish creating the recruiter account.');
             } else if (requestError.status === 409 && /already registered as/i.test(requestError.message)) {
               // Existing account, wrong role chosen: stay on sign in and explain which role to pick.
-              setError(requestError.message);
+              setError(friendlyError(requestError));
               setRole('');
             } else if (requestError.status === 409 && mode === 'login') {
               setPendingGoogleCredential(credential);
@@ -74,7 +74,7 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
               setRole('');
               setNotice('Google verified your email. Choose Candidate or Recruiter to finish creating your account.');
             } else {
-              setError(requestError.message);
+              setError(friendlyError(requestError));
             }
           } finally {
             setSubmitting(false);
@@ -110,7 +110,7 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
       });
       onAuthenticated(result);
     } catch (requestError) {
-      setError(requestError.message);
+      setError(friendlyError(requestError));
       if (requestError.status === 401) setPendingGoogleCredential('');
     } finally {
       setSubmitting(false);
@@ -148,7 +148,7 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
       setOtpSent(true);
       setNotice(result.developmentCode ? `${result.message} Code: ${result.developmentCode}` : result.message);
     } catch (requestError) {
-      setError(requestError.message);
+      setError(friendlyError(requestError));
     } finally {
       setSubmitting(false);
     }
@@ -166,7 +166,7 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
       });
       onAuthenticated(result);
     } catch (requestError) {
-      setError(requestError.message);
+      setError(friendlyError(requestError));
     } finally {
       setSubmitting(false);
     }

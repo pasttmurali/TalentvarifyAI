@@ -34,6 +34,7 @@ import re
 import dns.resolver
 from dotenv import load_dotenv
 from database import connect_database, db
+from error_handling import install_error_handlers
 from storage import save_image
 from validation import clean_choice, clean_list, clean_number, clean_phone, clean_text, clean_url, looks_like_spam, verify_image_bytes
 from cv_document import extract_cv_content, find_github_profile_url, find_linkedin_profile_url, infer_cv_sections_from_text
@@ -110,6 +111,8 @@ IS_PRODUCTION = os.getenv("ENVIRONMENT", "").strip().lower() == "production"
 app = FastAPI(title="TalentVerifyAI API", version="1.0.0",
               docs_url=None if IS_PRODUCTION else "/docs", redoc_url=None if IS_PRODUCTION else "/redoc",
               openapi_url=None if IS_PRODUCTION else "/openapi.json")
+# Users see clear messages; technical details only go to the server log (see error_handling.py)
+install_error_handlers(app, IS_PRODUCTION)
 
 
 @app.middleware("http")
@@ -1767,7 +1770,7 @@ async def import_cv(file: UploadFile = File(...), token: str = ""):
         if media_mime_type:
             text, document_links = "", []
         else:
-            raise HTTPException(status_code=422, detail=f"Could not read this CV: {exc}") from exc
+            raise HTTPException(status_code=422, detail="We couldn't open this CV file. It may be damaged or password-protected. Please export it again as a PDF or DOCX and upload it.") from exc
 
     text = text.strip()
     # Image-based PDFs (scans, Canva/Photoshop exports) yield little or garbled text. When a

@@ -4,7 +4,7 @@ import {
   ArrowLeft, ArrowRight, CalendarClock, CheckCircle2, Circle, ClipboardCheck, Clock, FileSignature, Loader2,
   MessageCircle, Trophy, UserCheck, Video, X, XCircle,
 } from 'lucide-react';
-import { apiRequest } from '../services/api';
+import { apiRequest, friendlyError } from '../services/api';
 import { fmt, skillLabel } from '../services/format';
 import { AssessmentBuilder, InterviewQuestions, Modal, OfferForm, ScheduleForm } from './HiringPipeline';
 
@@ -38,7 +38,7 @@ function IntegrityNote({ integrity }) {
 function TestSetup({ jobId, onDone }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  useEffect(() => { apiRequest(`/api/jobs/${jobId}/pipeline`).then(setData).catch((e) => setError(e.message)); }, [jobId]);
+  useEffect(() => { apiRequest(`/api/jobs/${jobId}/pipeline`).then(setData).catch((e) => setError(friendlyError(e))); }, [jobId]);
   return (
     <Modal wide title="Online test for this job" onClose={onDone}>
       {error ? <p className="text-sm text-red-600">{error}</p>
@@ -60,7 +60,7 @@ function InterviewScorecard({ applicationId, onSaved }) {
     try {
       await apiRequest(`/api/applications/${applicationId}/interviews`, { method: 'POST', body: JSON.stringify({ scorecard, notes }) });
       setMsg('Interview result saved. It counts toward the Structured Interview score.'); setScores({}); setNotes(''); onSaved?.();
-    } catch (e) { setMsg(e.message); }
+    } catch (e) { setMsg(friendlyError(e)); }
   };
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -106,7 +106,7 @@ export default function CandidateSteps({ application, onClose, onChanged }) {
       const data = await apiRequest(`/api/applications/${application.id}/journey`);
       setJourney(data);
       setSelected((current) => current || (data.current_stage === REJECTED ? data.stages[0] : data.current_stage));
-    } catch (e) { setError(e.message); }
+    } catch (e) { setError(friendlyError(e)); }
   };
   useEffect(() => { load(); }, [application.id]);
   useEffect(() => {
@@ -123,10 +123,10 @@ export default function CandidateSteps({ application, onClose, onChanged }) {
       setNotice(stage === REJECTED ? `${name} was rejected. Feedback was sent by email.` : `${name} moved to ${stage}. The candidate was notified by email.`);
       setSelected(stage === REJECTED ? selected : stage);
       await load();
-    } catch (e) { setError(e.message); } finally { setBusy(false); }
+    } catch (e) { setError(friendlyError(e)); } finally { setBusy(false); }
   };
   const cancelMeeting = async (id) => {
-    try { await apiRequest(`/api/schedules/${id}/cancel`, { method: 'POST' }); setNotice('Meeting cancelled. The candidate was notified.'); load(); } catch (e) { setError(e.message); }
+    try { await apiRequest(`/api/schedules/${id}/cancel`, { method: 'POST' }); setNotice('Meeting cancelled. The candidate was notified.'); load(); } catch (e) { setError(friendlyError(e)); }
   };
   const done = (message) => { setDialog(null); setNotice(message); load(); };
 

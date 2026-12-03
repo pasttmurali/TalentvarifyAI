@@ -8,7 +8,7 @@ import BrandLogo from './components/BrandLogo';
 import LandingPage from './components/LandingPage';
 import ChatAssistant from './components/ChatAssistant';
 import NotificationBell from './components/NotificationBell';
-import { apiRequest, setAuthToken } from './services/api';
+import { apiRequest, setAuthToken, friendlyError } from './services/api';
 
 // Key name used to persist authentication session token in browser LocalStorage
 const TOKEN_KEY = 'tv_session_token';
@@ -84,7 +84,7 @@ export default function App() {
         storeToken('');
         setToken('');
         setUser(null);
-        setStartupError(error.message);
+        setStartupError(friendlyError(error));
       })
       .finally(() => setLoading(false));
   }, [token]);
@@ -102,7 +102,7 @@ export default function App() {
       setUser(result.user);
       return {};
     } catch (error) {
-      return { error: error.message };
+      return { error: friendlyError(error) };
     }
   };
 

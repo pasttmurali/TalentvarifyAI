@@ -46,7 +46,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { apiRequest } from '../services/api';
+import { apiRequest, friendlyError } from '../services/api';
 
 // -----------------------------------------------------------------------------------------
 // STEP 1: SCORING WEIGHTS CONFIGURATION (9 EVALUATION DIMENSIONS)
@@ -209,7 +209,7 @@ export default function RecruiterDashboard({
     await (editingJobId ? onUpdateJob(editingJobId, payload) : onAddJob(payload));
     closeForm();
     } catch (error) {
-      setJobFormError(error.message || 'Unable to publish this job.');
+      setJobFormError(friendlyError(error) || 'Unable to publish this job.');
     } finally {
       setJobSubmitting(false);
     }
@@ -291,7 +291,7 @@ export default function RecruiterDashboard({
       setActionMessage(`Application re-evaluated to Version ${updatedApp.evaluation_version || 2} successfully!`);
       window.location.reload();
     } catch (err) {
-      setActionMessage(err.message || 'Re-evaluation failed.');
+      setActionMessage(friendlyError(err) || 'Re-evaluation failed.');
     } finally {
       setReEvaluating(false);
     }
@@ -333,7 +333,7 @@ export default function RecruiterDashboard({
                     setActionMessage(`"${jobToDelete.title}" was deleted.`);
                     setJobToDelete(null);
                   } catch (error) {
-                    setDeleteError(error.message || 'Could not delete this job.');
+                    setDeleteError(friendlyError(error) || 'Could not delete this job.');
                   } finally {
                     setDeletingJob(false);
                   }
@@ -1599,7 +1599,7 @@ function ScoreOverrides({ application, token }) {
   const load = () =>
     apiRequest(`/api/applications/${application.id}/assessment?token=${encodeURIComponent(token)}`)
       .then(setAssessment)
-      .catch((error) => setMessage(error.message));
+      .catch((error) => setMessage(friendlyError(error)));
 
   useEffect(() => {
     load();
@@ -1621,7 +1621,7 @@ function ScoreOverrides({ application, token }) {
       setMessage('Override saved with audit history.');
       load();
     } catch (error) {
-      setMessage(error.message);
+      setMessage(friendlyError(error));
     }
   };
 

@@ -3,7 +3,7 @@ import {
   ArrowLeft, ArrowRight, CalendarClock, CheckCircle2, ClipboardList, FileSignature, GripVertical, Loader2,
   MessageCircle, Plus, Scale, Settings2, Sparkles, Trash2, Video, X, XCircle,
 } from 'lucide-react';
-import { apiRequest } from '../services/api';
+import { apiRequest, friendlyError } from '../services/api';
 import FairnessReport from './FairnessReport';
 
 const REJECTED = 'Rejected';
@@ -45,7 +45,7 @@ export function ScheduleForm({ card, stages, token, onDone }) {
       const scheduled_at = new Date(`${form.date}T${form.time || '10:00'}`).toISOString();
       await apiRequest(`/api/applications/${card.id}/schedule`, { method: 'POST', body: JSON.stringify({ ...form, scheduled_at }) });
       onDone('Interview scheduled and the candidate was notified.');
-    } catch (err) { setError(err.message); } finally { setSaving(false); }
+    } catch (err) { setError(friendlyError(err)); } finally { setSaving(false); }
   };
   return (
     <form onSubmit={submit} className="grid gap-3 text-sm">
@@ -87,7 +87,7 @@ export function OfferForm({ card, job, onDone }) {
     try {
       await apiRequest(`/api/applications/${card.id}/offer`, { method: 'POST', body: JSON.stringify(form) });
       onDone('Offer sent. The candidate can accept or decline it from their dashboard.');
-    } catch (err) { setError(err.message); } finally { setSaving(false); }
+    } catch (err) { setError(friendlyError(err)); } finally { setSaving(false); }
   };
   return (
     <form onSubmit={submit} className="grid gap-3 text-sm">
@@ -111,7 +111,7 @@ export function InterviewQuestions({ card }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    apiRequest(`/api/applications/${card.id}/interview-questions`, { method: 'POST' }).then(setData).catch((e) => setError(e.message));
+    apiRequest(`/api/applications/${card.id}/interview-questions`, { method: 'POST' }).then(setData).catch((e) => setError(friendlyError(e)));
   }, [card.id]);
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!data) return <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" /> Preparing questions from this candidate's evidence...</p>;
@@ -144,7 +144,7 @@ function StageSettings({ data, jobId, onSaved }) {
     try {
       await apiRequest(`/api/jobs/${jobId}/pipeline`, { method: 'PUT', body: JSON.stringify({ stages, auto_advance_score: auto === '' ? null : Number(auto) }) });
       setMsg('Saved.'); onSaved();
-    } catch (err) { setMsg(err.message); }
+    } catch (err) { setMsg(friendlyError(err)); }
   };
   const presets = {
     'Full-time (WSO2 style)': ['Applied', 'Screening', 'Online Assessment', 'Technical Interview', 'Architecture Interview', 'HR Interview', 'Offer', 'Hired'],
@@ -200,13 +200,13 @@ export function AssessmentBuilder({ data, jobId, onSaved }) {
       const result = await apiRequest(`/api/jobs/${jobId}/assessment/generate`, { method: 'POST', body: JSON.stringify({ count: 10 }) });
       setQuestions([...questions, ...result.questions]);
       setMsg(result.source === 'ai' ? 'AI added 10 job-specific questions. Review them before saving.' : 'Added 10 questions from the built-in bank (AI unavailable). Review before saving.');
-    } catch (err) { setMsg(err.message); } finally { setBusy(false); }
+    } catch (err) { setMsg(friendlyError(err)); } finally { setBusy(false); }
   };
   const save = async () => {
     try {
       await apiRequest(`/api/jobs/${jobId}/assessment`, { method: 'PUT', body: JSON.stringify({ questions, duration_minutes: Number(duration), pass_mark: Number(passMark), questions_per_candidate: Number(perCandidate) || 0 }) });
       setMsg('Online test saved.'); onSaved();
-    } catch (err) { setMsg(err.message); }
+    } catch (err) { setMsg(friendlyError(err)); }
   };
   return (
     <div>
@@ -258,7 +258,7 @@ export default function HiringPipeline({ jobId, onClose }) {
   const [dialog, setDialog] = useState(null); // { type, card }
   const [dragId, setDragId] = useState(null);
 
-  const load = () => apiRequest(`/api/jobs/${jobId}/pipeline`).then(setData).catch((e) => setError(e.message));
+  const load = () => apiRequest(`/api/jobs/${jobId}/pipeline`).then(setData).catch((e) => setError(friendlyError(e)));
   useEffect(() => { load(); }, [jobId]);
 
   const moveCard = async (card, stage, note = '') => {
@@ -267,7 +267,7 @@ export default function HiringPipeline({ jobId, onClose }) {
     try {
       await apiRequest(`/api/applications/${card.id}/stage`, { method: 'POST', body: JSON.stringify({ stage, note }) });
       setNotice(`${card.name} moved to ${stage}. The candidate was notified.`);
-    } catch (err) { setError(err.message); }
+    } catch (err) { setError(friendlyError(err)); }
     load();
   };
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle, Award, Briefcase, CheckCircle2, FolderGit2, GraduationCap, Plus, Users, X } from 'lucide-react';
+import { friendlyError } from '../services/api';
 
 const split = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
 
@@ -73,7 +74,7 @@ export default function CvReviewModal({ update, records = {}, fileName, onConfir
         technicalSkills: technical.join(', '), softSkills: soft.join(', '), skills: combined,
       });
     } catch (error) {
-      setSaveError(error?.message || 'Could not save your profile. Please check the fields and try again.');
+      setSaveError(friendlyError(error, 'Could not save your profile. Please check the fields and try again.'));
     }
   };
 

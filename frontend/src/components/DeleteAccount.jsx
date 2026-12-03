@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Loader2, Trash2 } from 'lucide-react';
+import { friendlyError } from '../services/api';
 
 /**
  * "Danger zone": permanently delete the signed-in account and all of its data.
@@ -18,7 +19,7 @@ export default function DeleteAccount({ role, onDelete }) {
   const submit = async () => {
     setBusy(true); setError('');
     try { await onDelete(confirm); }
-    catch (e) { setError(e.message || 'Could not delete the account.'); setBusy(false); }
+    catch (e) { setError(friendlyError(e) || 'Could not delete the account.'); setBusy(false); }
   };
 
   return (

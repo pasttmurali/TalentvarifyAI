@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { apiRequest } from '../services/api';
+import { apiRequest, friendlyError } from '../services/api';
 import {
   Building2, CheckCircle2, Clock, Loader2, Mail, MessageCircle, Phone, Send, ShieldCheck, Sparkles, Star, Target, UserCheck, Users,
 } from 'lucide-react';
@@ -148,7 +148,7 @@ export function FeedbackSection() {
       setSavedOnce(true);
       setRating(0); setName(''); setEmail(''); setMessage('');
     } catch (err) {
-      setError(err.message || 'Could not save feedback. Please try again.');
+      setError(friendlyError(err) || 'Could not save feedback. Please try again.');
     } finally {
       setSaving(false);
     }

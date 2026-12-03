@@ -196,3 +196,24 @@ Documented in RELEASE_NOTES_2026-11.md, under *Pre-production hardening*:
   - The right side now shows a **How to apply** guide: upload the CV once, check and save, edit
     or remove items manually on the Profile at any time, then Analyze & Apply. Completed steps
     get a green tick.
+
+## 11. Error handling and apply crash fix
+- **Apply crash fixed.** Applying to a job that has must-have requirements returned
+  *Internal Server Error* (`'str' object is not callable`). A loop variable named `label`
+  overwrote the skill-label function in `enterprise_job_evaluation_service.py`. Verified with
+  a real CV against all 5 live jobs (preview and apply), and covered by a regression test.
+- **Central error handling** (`backend/error_handling.py`):
+  - Unexpected errors return a friendly message with a reference id. The full traceback goes
+    only to the server log.
+  - 5xx errors, and 4xx messages that contain internal details (exception text, AI provider
+    or database errors, API keys, file paths), are replaced with clear messages.
+  - Messages written for users, such as validation and "already applied", are kept.
+  - Request validation errors read "Please check: email is required."
+  - Outside production the original error is added as `debug`.
+- **Frontend.**
+  - `userMessage` / `friendlyError` in `services/api.js` are a second safety net.
+  - Raw server text, HTML error pages and JavaScript crash text are never shown. All 47 places
+    that displayed `error.message` now use `friendlyError`.
+  - The crash screen says "Something went wrong" with *Reload* and *Go to home*. Technical details
+    appear only in development.
+- Tests: `backend/tests/test_error_handling.py` (101 backend tests in total).

@@ -296,10 +296,11 @@ def deterministic_evaluation(job, candidate):
     mandatory = []
     all_candidate_text = json.dumps(candidate, default=str).casefold()
     for requirement in job.get("must_have_requirements") or []:
-        label, kind = str(requirement.get("requirement") or ""), str(requirement.get("type") or "other")
-        present = bool(label and label.casefold() in all_candidate_text)
-        mandatory.append({"requirement": label, "status": "PASS" if present else "NOT_VERIFIED",
-            "evidence": f"Candidate records contain {label}." if present else "No conclusive evidence was found.",
+        # (named requirement_text, not `label`, so the skill-label helper above is not overwritten)
+        requirement_text, kind = str(requirement.get("requirement") or ""), str(requirement.get("type") or "other")
+        present = bool(requirement_text and requirement_text.casefold() in all_candidate_text)
+        mandatory.append({"requirement": requirement_text, "status": "PASS" if present else "NOT_VERIFIED",
+            "evidence": f"Candidate records contain {requirement_text}." if present else "No conclusive evidence was found.",
             "reason": f"Evaluated as a mandatory {kind} requirement without converting missing data to failure."})
     return {"candidate_score": total, "maximum_score": 100, "match_percentage": total, "match_level": level,
         "evidence_confidence": confidence, "score_breakdown": output_breakdown, "mandatory_requirements": mandatory, "skill_analysis": skill_analysis,
