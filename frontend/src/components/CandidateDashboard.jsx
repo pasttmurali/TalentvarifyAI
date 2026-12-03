@@ -166,7 +166,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
       setCvReview({
         update: { name: user.name || '', ...profileUpdate },
         fileName: imported.filename || file.name,
-        records: { experience: extracted.experience || [], education: extracted.education || [], projects: extracted.projects || [] },
+        records: { experience: extracted.experience || [], education: extracted.education || [], projects: extracted.projects || [], certifications: extracted.certifications || [], references: extracted.references || [] },
       });
     } catch (err) { setError(err.message || 'CV processing failed. Please check the backend.'); }
     finally {

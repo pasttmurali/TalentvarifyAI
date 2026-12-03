@@ -426,7 +426,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
       setCvReview({
         update: profileUpdate,
         fileName: imported.filename || file.name,
-        records: { experience: extracted.experience || [], education: extracted.education || [], projects: extracted.projects || [] },
+        records: { experience: extracted.experience || [], education: extracted.education || [], projects: extracted.projects || [], certifications: extracted.certifications || [], references: extracted.references || [] },
       });
       loadData();
     } catch (err) {

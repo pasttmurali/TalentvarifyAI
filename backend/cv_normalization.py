@@ -31,6 +31,18 @@ Distinguish carefully between:
 8. certifications/courses
 9. personal information
 10. social links
+11. references / referees
+12. awards, honours and achievements listed in their own section
+
+FIELD RULES:
+- personal_info.professional_title / headline: the short job title shown near the candidate's name
+  (for example "Machine Learning Engineer / Software Engineer"). Never put the summary paragraph here.
+  If no title is shown, use the most recent job title.
+- professional_summary: the summary / profile / about paragraph, word for word.
+- Read every page. Include every job, internship, project, degree, course, certificate, referee and
+  award in the CV; do not stop after the first few.
+- Text extracted from some PDFs has missing spaces ("MachineLearningEngineer"). When you see the
+  document, always write words with their normal spacing.
 
 UNIVERSAL CV RULE FOR SOFT SKILLS EXTRACTION:
 The soft-skill extraction logic must be domain-independent and must work for CVs from ANY profession or industry (Software/IT, AI/ML, Engineering, Finance/Accounting, Banking, Sales, Marketing, HR, Admin, Healthcare, Education, Hospitality, Manufacturing, Construction, Legal, Supply Chain, Operations, Customer Service, Management, Students/Fresh Grads, etc.).
@@ -123,6 +135,16 @@ EXTRACTION_SCHEMA_JSON = """{
       "credential_url": null
     }
   ],
+  "references": [
+    {
+      "name": "",
+      "title": null,
+      "organization": null,
+      "email": null,
+      "phone": null
+    }
+  ],
+  "awards": [],
   "social_links": {
     "linkedin_url": null,
     "github_url": null,
@@ -862,6 +884,13 @@ def normalize_cv_extraction(raw_payload: Any, cv_text: str = "") -> Dict[str, An
     # Compute deterministic experience years
     calculated_exp_years = calculate_merged_experience_years(clean_exp)
 
+    # A headline is a short title. AI sometimes copies the whole summary there: fall back to the
+    # most recent job title in that case.
+    summary_text = clean_str(raw_payload.get("professional_summary"))
+    if headline and (len(headline) > 120 or (summary_text and headline.casefold() == summary_text.casefold())):
+        latest = next((e for e in clean_exp if e.get("is_current")), clean_exp[0] if clean_exp else None)
+        headline = clean_str((latest or {}).get("role") or (latest or {}).get("position")) or None
+
     # 4. Education
     raw_edu = raw_payload.get("education") or []
     if not isinstance(raw_edu, list):
@@ -1173,9 +1202,31 @@ def normalize_cv_extraction(raw_payload: Any, cv_text: str = "") -> Dict[str, An
             "username": None,
             "repositories": [],
         },
+        "references": clean_references(raw_payload.get("references")),
+        "awards": [a for a in (clean_str(x) for x in (raw_payload.get("awards") or []) if isinstance(x, str)) if a][:30],
         "social_links": {
             "linkedin_url": linkedin_url,
             "github_url": github_url,
             "portfolio_url": portfolio_url,
         },
     }
+
+
+def clean_references(raw):
+    """Referees listed in the CV: name plus optional title, organisation, email and phone."""
+    cleaned = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = clean_str(item.get("name"))
+        if not name:
+            continue
+        email = clean_str(item.get("email")) or None
+        cleaned.append({
+            "name": name,
+            "title": clean_str(item.get("title")) or None,
+            "organization": clean_str(item.get("organization")) or None,
+            "email": email if email and "@" in email else None,
+            "phone": clean_str(item.get("phone")) or None,
+        })
+    return cleaned[:10]

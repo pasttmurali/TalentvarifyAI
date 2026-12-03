@@ -178,6 +178,14 @@ class Language(StrictModel):
     writing_level: str | None = None
 
 
+class Reference(StrictModel):
+    name: str
+    title: str | None = None
+    organization: str | None = None
+    email: str | None = None
+    phone: str | None = None
+
+
 class CvExtraction(StrictModel):
     personal_info: PersonalInfo = Field(default_factory=PersonalInfo)
     professional_summary: str | None = None
@@ -191,6 +199,8 @@ class CvExtraction(StrictModel):
     github: Github = Field(default_factory=Github)
     languages: list[Language] = Field(default_factory=list)
     human_languages: list[Language] = Field(default_factory=list)
+    references: list[Reference] = Field(default_factory=list)
+    awards: list[str] = Field(default_factory=list)
     social_links: dict = Field(default_factory=dict)
 
 

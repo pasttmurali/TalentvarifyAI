@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, Briefcase, CheckCircle2, FolderGit2, GraduationCap, Plus, X } from 'lucide-react';
+import { AlertCircle, Award, Briefcase, CheckCircle2, FolderGit2, GraduationCap, Plus, Users, X } from 'lucide-react';
 
 const split = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
 
@@ -80,6 +80,8 @@ export default function CvReviewModal({ update, records = {}, fileName, onConfir
   const experience = records.experience || [];
   const education = records.education || [];
   const projects = records.projects || [];
+  const certifications = records.certifications || [];
+  const references = records.references || [];
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="cv-review-title">
@@ -110,13 +112,15 @@ export default function CvReviewModal({ update, records = {}, fileName, onConfir
             <SkillEditor label="Soft skills" skills={soft} setSkills={setSoft} tone="bg-indigo-50 text-indigo-800 ring-1 ring-indigo-100" />
           </section>
 
-          {(experience.length > 0 || education.length > 0 || projects.length > 0) && (
+          {(experience.length > 0 || education.length > 0 || projects.length > 0 || certifications.length > 0 || references.length > 0) && (
             <section>
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Also found in your CV</p>
-              <div className="mt-2 grid gap-3 sm:grid-cols-3">
+              <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {[[Briefcase, 'Work experience', experience.map((e) => `${e.role || e.position || 'Role'}${e.company ? ` · ${e.company}` : ''}${e.duration_months ? ` (${Math.round(e.duration_months / 12 * 10) / 10} yrs)` : ''}`)],
                   [GraduationCap, 'Education', education.map((e) => e.qualification || e.degree || e.institution || 'Education')],
-                  [FolderGit2, 'Projects', projects.map((p) => p.name || 'Project')]].map(([Icon, label, items]) => (
+                  [FolderGit2, 'Projects', projects.map((p) => p.name || 'Project')],
+                  [Award, 'Certifications', certifications.map((c) => `${c.name || 'Certificate'}${c.issuer ? ` · ${c.issuer}` : ''}`)],
+                  [Users, 'References', references.map((r) => `${r.name}${r.title ? ` · ${r.title}` : ''}${r.organization ? `, ${r.organization}` : ''}`)]].map(([Icon, label, items]) => (
                   <div key={label} className="rounded-2xl border border-slate-200 p-3 text-sm">
                     <p className="flex items-center gap-1.5 font-bold text-slate-800"><Icon size={15} className="text-blue-500" /> {label} ({items.length})</p>
                     <ul className="mt-1.5 space-y-1 text-xs text-slate-600">{items.slice(0, 5).map((item, i) => <li key={i} className="truncate">• {item}</li>)}</ul>

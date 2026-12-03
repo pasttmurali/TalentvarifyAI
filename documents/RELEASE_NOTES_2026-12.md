@@ -161,3 +161,23 @@ Documented in RELEASE_NOTES_2026-11.md, under *Pre-production hardening*:
 - Images uploaded before this change were stored on Render's disk and are already lost; those
   jobs show the default image until a new image is uploaded.
 - Tests: `backend/tests/test_storage.py`.
+
+## 9. CV extraction completeness
+- **Designed PDFs with missing spaces.** Some PDFs (for example LaTeX or Canva exports) store
+  text without spaces ("MachineLearningEngineerbuilding…"). These are now detected
+  (`text_is_glued` in `main.py`) and the PDF itself is sent to Gemini, which reads it with normal
+  spacing, the same way scanned CVs are handled.
+- **Headline.** Uses the short title under the name (for example
+  "Machine Learning Engineer / Software Engineer"). If the AI copies the summary paragraph into the
+  headline, the current job title is used instead.
+- **New sections.** **References** (name, title, organisation, email, phone) and **awards** are
+  now extracted. The review popup also lists certifications and references.
+- The prompt asks the AI to read every page and list every job, project, degree, certificate,
+  referee and award.
+- **Review popup.** Save errors are shown inside the popup. Long AI headlines and skills are
+  trimmed to the profile limits. TalentBot hides while any popup is open.
+- **Same versions as local.** `requirements.txt` pins pypdf, pymongo, google-auth, fastapi and
+  python-docx, and `.python-version` sets Python 3.14.6.
+- Checked on a real two-page CV: 4 jobs, 1 degree, 4 projects, 4 certificates (with links),
+  2 referees, 87 technical, 8 soft and 5 programming skills, all matching the PDF.
+- Tests: `backend/tests/test_cv_completeness.py`.
