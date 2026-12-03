@@ -47,6 +47,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiRequest, friendlyError } from '../services/api';
+import MoreList from './MoreList';
 
 // -----------------------------------------------------------------------------------------
 // STEP 1: SCORING WEIGHTS CONFIGURATION (9 EVALUATION DIMENSIONS)
@@ -1066,14 +1067,14 @@ export default function RecruiterDashboard({
                   </div>
                   {snap.verified_skills?.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      {snap.verified_skills.map((s, i) => (
+                      <MoreList items={snap.verified_skills} limit={10} render={(s, i) => (
                         <span
                           key={i}
                           className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700"
                         >
                           {typeof s === 'string' ? s : s.skill}
                         </span>
-                      ))}
+                      )} />
                     </div>
                   )}
                 </div>
@@ -1190,14 +1191,14 @@ export default function RecruiterDashboard({
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-1.5">
                     <p className="font-bold text-emerald-900 uppercase text-[11px]">Newly Verified Skills</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {compareData.newly_verified_skills.map((s, i) => (
+                      <MoreList items={compareData.newly_verified_skills} limit={10} render={(s, i) => (
                         <span
                           key={i}
                           className="rounded-md bg-white border border-emerald-300 px-2 py-0.5 font-bold text-emerald-800"
                         >
                           +{s}
                         </span>
-                      ))}
+                      )} />
                     </div>
                   </div>
                 )}
@@ -1815,11 +1816,11 @@ function TagList({ items, tone }) {
   const styles = { green: 'bg-green-50 text-green-700', red: 'bg-red-50 text-red-700', amber: 'bg-amber-50 text-amber-700' };
   return (
     <div className="mb-3 flex flex-wrap gap-2">
-      {items.map((item) => (
+      <MoreList items={items} limit={10} render={(item) => (
         <span key={item} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${styles[tone]}`}>
           {item}
         </span>
-      ))}
+      )} />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { ArrowRight, Briefcase, CheckCircle2, ChevronDown, ChevronLeft, ChevronR
 import BrandLogo from './BrandLogo';
 import JobImage from './JobImage';
 import { AboutSection, ContactSection, FeedbackSection, WhatsAppFab, CONTACT } from './AboutContactSections';
+import MoreList from './MoreList';
 
 /**
  * Public Landing Page Component
@@ -416,7 +417,7 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
                 <>
                   <h4 className="mt-6 text-sm font-bold uppercase tracking-widest text-blue-700">Required skills</h4>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {String(detailsJob.skills || '').split(',').map((item) => item.trim()).filter(Boolean).map((skill) => <span key={skill} className="rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700">{skill}</span>)}
+                    <MoreList items={String(detailsJob.skills || '').split(',').map((item) => item.trim()).filter(Boolean)} limit={12} render={(skill) => <span key={skill} className="rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700">{skill}</span>} />
                   </div>
                 </>
               )}

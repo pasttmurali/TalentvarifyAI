@@ -233,7 +233,15 @@ def safe_linkedin_url(value):
     return normalize_profile_url(value)
 
 
+_DATABASE_READY = False
+
+
 def ensure_database():
+    """Connect and create indexes once per server process. Creating ~40 indexes is ~40 round
+    trips to MongoDB Atlas, so doing it on every request made pages take 10+ seconds."""
+    global _DATABASE_READY
+    if _DATABASE_READY:
+        return
     try:
         connect_database()
         candidate_repo.ensure_indexes()
@@ -289,6 +297,7 @@ def ensure_database():
                 )
             for job in INITIAL_JOBS:
                 db.jobs.update_one({"id": job["id"]}, {"$setOnInsert": job}, upsert=True)
+        _DATABASE_READY = True
     except PyMongoError as exc:
         raise HTTPException(status_code=503, detail="MongoDB is unavailable. Start MongoDB or check MONGODB_URI.") from exc
 

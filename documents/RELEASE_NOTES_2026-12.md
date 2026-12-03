@@ -217,3 +217,39 @@ Documented in RELEASE_NOTES_2026-11.md, under *Pre-production hardening*:
   - The crash screen says "Something went wrong" with *Reload* and *Go to home*. Technical details
     appear only in development.
 - Tests: `backend/tests/test_error_handling.py` (101 backend tests in total).
+
+## 12. Speed: pages loaded slowly on the live site
+- **Cause.** `ensure_database()` ran on every request and sent about 40 `create_index`
+  commands to MongoDB Atlas each time. With the API in the US (Render, Oregon) and Atlas in
+  Mumbai (`ap-south-1`), that took about 10 seconds per request. For example, the public jobs
+  list took 11.6 s.
+- **Fix.** Index setup now runs once per server process (`_DATABASE_READY` flag in `main.py`).
+  Measured locally, the jobs list went from 9.48 s to 0.15 s.
+- **Still slower than local:**
+  - The free Render instance sleeps after 15 minutes idle, so the first request then takes
+    about 50 seconds. Use a paid instance, or a ping every 10 minutes, to avoid this.
+  - Each database query crosses US ↔ Mumbai (about 200–250 ms). To remove that, put the API
+    and the database in the same region, either a US Atlas cluster or a non-US Render region
+    where Gemini works.
+
+## 13. Skill lists and application cards
+- **"+N more" on every skill list** (`MoreList.jsx`). Only the first part of a list is shown, then
+  a **+N more / Show less** button:
+
+  | Where | Shown first |
+  |---|---|
+  | Required skills (apply screen) | 10 |
+  | Your technical and soft skills (dashboard) | 10 |
+  | CV review popup | 15 |
+  | Landing-page job details | 12 |
+  | Recruiter matched, missing and partial skills; GitHub verified and new skills | 10 |
+  | Profile GitHub snapshots | 10 |
+
+- **My applications card redesigned** (`ApplicationCard`). Functions are unchanged.
+  - A coloured status strip and status badge for each stage: blue for applied, violet for
+    assessment, amber for interview, green for offer or hired, red for rejected.
+  - A circular match-score ring.
+  - The title no longer wraps into a narrow column.
+  - Actions sit in a footer bar: Track progress, Review details and Withdraw.
+  - An open card is highlighted.
+  - No transform is used on hover, so popups inside the card still cover the whole screen.

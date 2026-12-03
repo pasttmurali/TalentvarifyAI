@@ -42,6 +42,7 @@ import CvReviewModal from './CvReviewModal';
 const RECORD_PREVIEW = 2;   // work experience, education, projects, certificates shown before "See more"
 const SKILL_PREVIEW = 12;   // skill badges shown before "See more"
 import DeleteAccount from './DeleteAccount';
+import MoreList from './MoreList';
 
 export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
   const [form, setForm] = useState({
@@ -1252,11 +1253,11 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5 pt-1">
-                    {(snap.detected_skills || []).map((sk) => (
+                    <MoreList items={snap.detected_skills || []} limit={10} render={(sk) => (
                       <span key={sk} className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
                         {sk}
                       </span>
-                    ))}
+                    )} />
                   </div>
                 </div>
               ))}

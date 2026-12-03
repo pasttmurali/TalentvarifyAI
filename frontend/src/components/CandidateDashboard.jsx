@@ -5,6 +5,7 @@ import ApplicationJourney from './ApplicationJourney';
 import CvReviewModal from './CvReviewModal';
 import JobImage from './JobImage';
 import { fmt, revealOnOpen, skillLabel } from '../services/format';
+import MoreList from './MoreList';
 
 // =========================================================================================
 // FILE: CandidateDashboard.jsx
@@ -298,7 +299,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
       )}
       <h2 ref={jobDetailsRef} className="scroll-mt-24 text-xl font-bold">{selectedJob?.title || 'Select a job'}</h2><p className="mt-1 text-slate-500">{selectedJob ? `${selectedJob.company} · ${selectedJob.location}` : 'No available job selected'}</p><p className="mt-3 text-sm font-semibold text-slate-700">Experience: {Number(selectedJob?.experience || 0)}+ years required <span className="font-normal text-slate-400">· You have {Number(user.experience || 0)} years</span></p>
       {selectedJob?.description&&<p className="mt-4 text-sm leading-6 text-slate-600">{selectedJob.description}</p>}
-      <div className="my-6"><h3 className="mb-2 text-sm font-semibold">Required Skills</h3><div className="flex flex-wrap gap-2">{jobSkills.split(',').map((skill)=><span key={skill} className="rounded-full bg-slate-100 px-2 py-1 text-xs">{skill.trim()}</span>)}</div></div>
+      <div className="my-6"><h3 className="mb-2 text-sm font-semibold">Required Skills</h3><div className="flex flex-wrap gap-2"><MoreList items={jobSkills.split(',').map((x)=>x.trim()).filter(Boolean)} limit={10} render={(skill)=><span key={skill} className="rounded-full bg-slate-100 px-2 py-1 text-xs">{skill}</span>}/></div></div>
       <div className={`mt-2 rounded-2xl border p-4 sm:p-5 ${hasProfileSkills ? 'border-slate-200 bg-slate-50/60' : 'border-amber-300 bg-amber-50/80'}`}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <label className="flex items-center gap-2 text-sm font-bold text-slate-900"><FileText size={16} className={hasProfileSkills ? 'text-blue-600' : 'text-amber-600'} /> Your CV</label>
@@ -329,9 +330,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
               <div>
                 <p className="text-[11px] font-semibold text-indigo-600 uppercase">Technical Skills</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
-                  {user.technicalSkills.split(',').map((s, i) => {
-                    const skill = s.trim();
-                    if (!skill) return null;
+                  <MoreList items={user.technicalSkills.split(',').map((x) => x.trim()).filter(Boolean)} limit={10} render={(skill, i) => {
                     return (
                       <span key={i} className="inline-flex items-center gap-1 rounded-md bg-indigo-100/70 border border-indigo-200 px-2 py-0.5 text-xs font-medium text-indigo-800">
                         {skill}
@@ -345,7 +344,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
                         </button>
                       </span>
                     );
-                  })}
+                  }} />
                 </div>
               </div>
             )}
@@ -353,9 +352,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
               <div>
                 <p className="text-[11px] font-semibold text-emerald-600 uppercase">Soft Skills</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
-                  {user.softSkills.split(',').map((s, i) => {
-                    const skill = s.trim();
-                    if (!skill) return null;
+                  <MoreList items={user.softSkills.split(',').map((x) => x.trim()).filter(Boolean)} limit={10} render={(skill, i) => {
                     return (
                       <span key={i} className="inline-flex items-center gap-1 rounded-md bg-emerald-100/70 border border-emerald-200 px-2 py-0.5 text-xs font-medium text-emerald-800">
                         {skill}
@@ -369,7 +366,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
                         </button>
                       </span>
                     );
-                  })}
+                  }} />
                 </div>
               </div>
             )}
@@ -576,7 +573,14 @@ function ApplicationStatus({ applications, jobs, onWithdraw }) {
 
   return <section>
     <div className="mb-4 flex items-end justify-between"><div><h2 className="text-xl font-bold text-slate-900">My applications</h2><p className="mt-1 text-sm text-slate-500">Track every submitted application in one place.</p></div><span className="text-sm font-semibold text-slate-500">{applications.length} total</span></div>
-    <div className="grid gap-3">{applications.map((application)=>{const job=jobs.find((item)=>item.id===application.jobId);const expanded=expandedId===application.id;return <article key={application.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"><div className="grid gap-4 p-5 sm:grid-cols-[1fr_auto] sm:items-center"><div className="flex gap-4"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><Briefcase size={21}/></div><div><h3 className="font-bold text-slate-900">{application.jobTitle||job?.title}</h3><p className="mt-1 text-sm text-slate-500">{application.company||job?.company}</p><div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500"><span className="flex items-center gap-1"><MapPin size={13}/>{application.location||job?.location}</span><span className="flex items-center gap-1"><Clock3 size={13}/>Applied {new Date(application.appliedAt).toLocaleDateString()}</span><span className="font-bold text-blue-700">{fmt(application.score)}% match</span></div></div></div><div className="flex flex-wrap items-center gap-2 sm:justify-end"><span className="w-fit rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700">{application.status}</span><button onClick={()=>setProgressId(progressId===application.id?null:application.id)} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white">{progressId===application.id?'Hide progress':'Track progress'}</button><button onClick={()=>setExpandedId(expanded?null:application.id)} className="rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50">{expanded?'Hide Details':'Review Details'}</button><button onClick={()=>setPendingWithdrawal(application)} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">Withdraw Application</button></div></div>{progressId===application.id&&<ApplicationJourney applicationId={application.id} candidateName={application.candidateSnapshot?.name}/>}{expanded&&<ApplicationReview application={application}/>}</article>})}{!applications.length&&<div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center"><Briefcase className="mx-auto text-slate-300" size={32}/><p className="mt-3 font-semibold text-slate-600">No applications yet</p><p className="mt-1 text-sm text-slate-400">Analyze a role and confirm your first application.</p></div>}</div>
+    <div className="grid gap-4">{applications.map((application)=>{const job=jobs.find((item)=>item.id===application.jobId);const expanded=expandedId===application.id;return <ApplicationCard key={application.id} application={application} job={job}
+      progressOpen={progressId===application.id} detailsOpen={expanded}
+      onToggleProgress={()=>setProgressId(progressId===application.id?null:application.id)}
+      onToggleDetails={()=>setExpandedId(expanded?null:application.id)}
+      onWithdraw={()=>setPendingWithdrawal(application)}>
+      {progressId===application.id&&<ApplicationJourney applicationId={application.id} candidateName={application.candidateSnapshot?.name}/>}
+      {expanded&&<ApplicationReview application={application}/>}
+    </ApplicationCard>})}{!applications.length&&<div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center"><Briefcase className="mx-auto text-slate-300" size={32}/><p className="mt-3 font-semibold text-slate-600">No applications yet</p><p className="mt-1 text-sm text-slate-400">Analyze a role and confirm your first application.</p></div>}</div>
     {pendingWithdrawal && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="withdraw-title"><div className="w-full max-w-md rounded-lg bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h3 id="withdraw-title" className="font-bold text-slate-900">Withdraw Application</h3><button onClick={()=>setPendingWithdrawal(null)} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Close"><X size={19}/></button></div><div className="p-5"><p className="text-sm leading-6 text-slate-600">Are you sure you want to withdraw your application for <strong className="text-slate-900">{pendingWithdrawal.jobTitle}</strong>? This application record will be removed.</p><div className="mt-6 flex justify-end gap-3"><button onClick={()=>setPendingWithdrawal(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancel</button><button onClick={confirmWithdrawal} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Withdraw Application</button></div></div></div></div>}
   </section>;
 }
@@ -607,5 +611,65 @@ function ApplyGuide({ hasProfileSkills, hasCv, onUpload, onNavigateProfile }) {
         {onNavigateProfile && <button type="button" onClick={onNavigateProfile} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">Edit profile manually</button>}
       </div>
     </div>
+  );
+}
+
+
+// Colour per hiring stage / status (unknown statuses fall back to blue)
+const STATUS_STYLES = {
+  applied: ['bg-blue-50 text-blue-700 ring-blue-200', 'from-blue-400 to-blue-600'],
+  screening: ['bg-indigo-50 text-indigo-700 ring-indigo-200', 'from-indigo-400 to-indigo-600'],
+  shortlisted: ['bg-indigo-50 text-indigo-700 ring-indigo-200', 'from-indigo-400 to-indigo-600'],
+  'online assessment': ['bg-violet-50 text-violet-700 ring-violet-200', 'from-violet-400 to-violet-600'],
+  interview: ['bg-amber-50 text-amber-700 ring-amber-200', 'from-amber-400 to-amber-600'],
+  offer: ['bg-emerald-50 text-emerald-700 ring-emerald-200', 'from-emerald-400 to-emerald-600'],
+  selected: ['bg-emerald-50 text-emerald-700 ring-emerald-200', 'from-emerald-400 to-emerald-600'],
+  hired: ['bg-emerald-50 text-emerald-700 ring-emerald-200', 'from-emerald-400 to-emerald-600'],
+  rejected: ['bg-red-50 text-red-700 ring-red-200', 'from-red-400 to-red-600'],
+};
+function statusStyle(status) {
+  const key = String(status || '').toLowerCase();
+  const match = Object.keys(STATUS_STYLES).find((name) => key.includes(name));
+  return STATUS_STYLES[match] || STATUS_STYLES.applied;
+}
+
+/** One application in "My applications": same actions as before, with a clearer layout. */
+function ApplicationCard({ application, job, progressOpen, detailsOpen, onToggleProgress, onToggleDetails, onWithdraw, children }) {
+  const [pill, bar] = statusStyle(application.status);
+  const score = Math.max(0, Math.min(100, Number(application.score) || 0));
+  const ring = score >= 70 ? '#10b981' : score >= 50 ? '#f59e0b' : '#3a9cc4';
+  const open = progressOpen || detailsOpen;
+  return (
+    <article className={`group relative overflow-hidden rounded-2xl border bg-white shadow-sm transition-shadow duration-200 hover:shadow-lg ${open ? 'border-blue-300 ring-4 ring-blue-50' : 'border-slate-200 hover:border-blue-200'}`}>
+      <div className={`absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b ${bar}`} />
+      <div className="flex flex-col gap-5 p-5 pl-6 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 items-start gap-4">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-50 to-blue-100 text-blue-700 ring-1 ring-blue-100 transition group-hover:scale-105"><Briefcase size={22} /></div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-lg font-extrabold leading-tight text-slate-900">{application.jobTitle || job?.title}</h3>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ${pill}`}>{application.status}</span>
+            </div>
+            <p className="mt-1 text-sm font-medium text-slate-500">{application.company || job?.company}</p>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+              {(application.location || job?.location) && <span className="flex items-center gap-1"><MapPin size={13} />{application.location || job?.location}</span>}
+              <span className="flex items-center gap-1"><Clock3 size={13} />Applied {new Date(application.appliedAt).toLocaleDateString()}</span>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 sm:flex-col sm:items-center sm:gap-1" title="Your match score for this job">
+          <div className="relative flex h-16 w-16 items-center justify-center rounded-full" style={{ background: `conic-gradient(${ring} ${score * 3.6}deg, #e8f4f8 0deg)` }}>
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-sm font-extrabold text-slate-900">{fmt(application.score)}%</div>
+          </div>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Match</span>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3 pl-6">
+        <button type="button" onClick={onToggleProgress} aria-expanded={progressOpen} className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${progressOpen ? 'bg-blue-700 text-white shadow-inner' : 'bg-blue-600 text-white shadow-sm hover:bg-blue-700'}`}><Target size={14} />{progressOpen ? 'Hide progress' : 'Track progress'}</button>
+        <button type="button" onClick={onToggleDetails} aria-expanded={detailsOpen} className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${detailsOpen ? 'border-blue-300 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:text-blue-700'}`}><FileText size={14} />{detailsOpen ? 'Hide details' : 'Review details'}</button>
+        <button type="button" onClick={onWithdraw} className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-50"><X size={14} />Withdraw</button>
+      </div>
+      {children}
+    </article>
   );
 }

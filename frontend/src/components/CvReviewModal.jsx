@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, Award, Briefcase, CheckCircle2, FolderGit2, GraduationCap, Plus, Users, X } from 'lucide-react';
 import { friendlyError } from '../services/api';
+import MoreList from './MoreList';
 
 const split = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
 
@@ -16,12 +17,12 @@ function SkillEditor({ label, skills, setSkills, tone }) {
     <div>
       <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{label} <span className="font-normal normal-case text-slate-400">({skills.length})</span></p>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {skills.map((skill) => (
+        <MoreList items={skills} limit={15} render={(skill) => (
           <span key={skill} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>
             {skill}
             <button type="button" onClick={() => setSkills(skills.filter((s) => s !== skill))} aria-label={`Remove ${skill}`} className="rounded-full p-0.5 hover:bg-black/10"><X size={12} /></button>
           </span>
-        ))}
+        )} />
         {!skills.length && <span className="text-xs text-slate-400">None found. Add them below.</span>}
       </div>
       <div className="mt-2 flex gap-2">
