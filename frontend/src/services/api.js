@@ -51,11 +51,26 @@ export async function apiRequest(path, options = {}) {
       headers.set('Content-Type', 'application/json');
     }
 
-    // Execute standard native browser fetch
-    response = await fetch(`${API_URL}${path}`, { ...options, headers });
+    // Execute fetch. The free backend sleeps when idle and can take ~50 s to wake, so network
+    // failures (and 502/503/504 from the proxy on read requests) are retried a few times.
+    const method = (options.method || 'GET').toUpperCase();
+    const retryable = method === 'GET' || method === 'HEAD';
+    const delays = [2000, 5000, 10000, 15000];
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        response = await fetch(`${API_URL}${path}`, { ...options, headers });
+        if (!(retryable && [502, 503, 504].includes(response.status) && attempt < delays.length)) break;
+      } catch (error) {
+        if (!retryable || attempt >= delays.length) throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
   } catch {
     // WHY THIS STEP: If backend server is down or unreachable, throw a clear actionable message
-    throw new Error('Unable to connect to the FastAPI backend at http://127.0.0.1:8000.');
+    const where = API_URL || (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? 'http://127.0.0.1:8000' : '');
+    throw new Error(where
+      ? `Unable to connect to the backend at ${where}. Make sure it is running.`
+      : 'The server is starting up or unreachable. Please wait a minute and try again.');
   }
 
   // STEP 3: Read and Parse the Response Body
