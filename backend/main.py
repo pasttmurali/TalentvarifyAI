@@ -37,6 +37,7 @@ from dotenv import load_dotenv
 from database import connect_database, db
 from error_handling import install_error_handlers
 from crypto_fields import decrypt, encrypt, encrypt_bytes, is_encrypted
+import mailer
 from storage import delete_remote_images, save_image
 from validation import clean_choice, clean_list, clean_number, clean_phone, clean_text, clean_url, looks_like_spam, verify_image_bytes
 from cv_document import extract_cv_content, find_github_profile_url, find_linkedin_profile_url, infer_cv_sections_from_text
@@ -631,35 +632,16 @@ def create_session(account):
 
 
 def deliver_otp(email: str, code: str):
-    host = os.getenv("SMTP_HOST", "").strip()
-    username = os.getenv("SMTP_USERNAME", "").strip()
-    password = os.getenv("SMTP_PASSWORD", "")
-    sender = os.getenv("SMTP_FROM", username or "no-reply@talentverify.local").strip()
-    if not host:
+    """Send the sign-in code now (HTTPS via Brevo, or SMTP locally) so the user knows it was sent."""
+    if not mailer.mail_configured():
         if os.getenv("AUTH_DEV_OTP", "false").lower() == "true":
             return False
-        raise HTTPException(status_code=503, detail="Email delivery is not configured. Add SMTP settings to backend/.env.")
-    message = EmailMessage()
-    message["Subject"] = "Your TalentVerifyAI sign-in code"
-    message["From"] = sender
-    message["To"] = email
-    message.set_content(f"Your TalentVerifyAI verification code is {code}. It expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.")
-    port = int(os.getenv("SMTP_PORT", "587"))
-    try:
-        if os.getenv("SMTP_USE_SSL", "false").lower() == "true":
-            server = smtplib.SMTP_SSL(host, port, timeout=15)
-        else:
-            server = smtplib.SMTP(host, port, timeout=15)
-            server.ehlo()
-            if os.getenv("SMTP_STARTTLS", "true").lower() == "true":
-                server.starttls()
-                server.ehlo()
-        with server:
-            if username:
-                server.login(username, password)
-            server.send_message(message)
-    except (OSError, smtplib.SMTPException) as exc:
-        raise HTTPException(status_code=503, detail="We could not send the verification email. Please try again.") from exc
+        raise HTTPException(status_code=503, detail="Email delivery is not configured.")
+    sent = mailer.send_email(email, "Your TalentVerifyAI sign-in code",
+        f"Your TalentVerifyAI verification code is {code}. It expires in 10 minutes.\n\n"
+        "If you did not request this code, you can ignore this email.")
+    if not sent:
+        raise HTTPException(status_code=503, detail="We could not send the verification email. Please try again.")
     return True
 
 

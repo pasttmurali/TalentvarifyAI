@@ -14,7 +14,7 @@ New data:
 
 import os
 import random
-import smtplib
+import mailer
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
@@ -157,33 +157,8 @@ def current_stage(application, job):
 # Notifications (in-app + best-effort email)
 # ------------------------------------------------------------------------------------------
 def send_email(to, subject, body):
-    """Best effort: never raises. Uses the same SMTP settings as the OTP email."""
-    host = os.getenv("SMTP_HOST", "").strip()
-    if not host or not to:
-        return False
-    username = os.getenv("SMTP_USERNAME", "").strip()
-    message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = os.getenv("SMTP_FROM", username or "no-reply@talentverify.local").strip()
-    message["To"] = to
-    message.set_content(body + "\n\n— TalentVerifyAI")
-    try:
-        port = int(os.getenv("SMTP_PORT", "587"))
-        if os.getenv("SMTP_USE_SSL", "false").lower() == "true":
-            server = smtplib.SMTP_SSL(host, port, timeout=15)
-        else:
-            server = smtplib.SMTP(host, port, timeout=15)
-            server.ehlo()
-            if os.getenv("SMTP_STARTTLS", "true").lower() == "true":
-                server.starttls()
-                server.ehlo()
-        with server:
-            if username:
-                server.login(username, os.getenv("SMTP_PASSWORD", ""))
-            server.send_message(message)
-        return True
-    except Exception:
-        return False
+    """Best effort, never raises. Delivered over HTTPS (Brevo) or SMTP by mailer.py."""
+    return mailer.send_email(to, subject, body + "\n\n— TalentVerifyAI")
 
 
 def notify(user_id, title, body, application_id=None, email=True):
@@ -192,7 +167,8 @@ def notify(user_id, title, body, application_id=None, email=True):
     db.notifications.insert_one(item)
     if email:
         user = db.users.find_one({"id": user_id}, {"email": 1}) or {}
-        send_email(user.get("email"), f"TalentVerifyAI: {title}", body)
+        # Sent on a background thread: the recruiter/candidate never waits for email delivery
+        mailer.send_email_background(user.get("email"), f"TalentVerifyAI: {title}", body + "\n\n— TalentVerifyAI")
     return item
 
 

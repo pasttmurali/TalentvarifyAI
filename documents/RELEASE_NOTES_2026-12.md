@@ -253,3 +253,29 @@ Documented in RELEASE_NOTES_2026-11.md, under *Pre-production hardening*:
   - Actions sit in a footer bar: Track progress, Review details and Withdraw.
   - An open card is highlighted.
   - No transform is used on hover, so popups inside the card still cover the whole screen.
+
+## 14. Speed plan (step 1 done; steps 3–4 in this change)
+- **Database moved next to the API.** A new MongoDB Atlas M0 cluster in Oregon (AWS us-west-2),
+  the same region as the Render service. All 32 collections were copied with their indexes, and
+  the counts were verified. The old Mumbai cluster is kept as a backup for a week. Live
+  timings:
+
+  | Function | Before | After |
+  |---|---|---|
+  | Analyze | 4.5 s | 0.8 s |
+  | Profile | 3.3 s | 0.8 s |
+  | Page load | 2.9 s | 0.75 s |
+  | Profile save | 1.9 s | 0.85 s |
+  | Login | 4.7 s | 2.4 s |
+
+- **Emails no longer block requests (`mailer.py`).**
+  - Moving a hiring step, sending an offer and scheduling an interview took about 17.5 s. Render's
+    free plan blocks outgoing SMTP, so every email waited for the 15 s timeout and then failed.
+  - Emails are now sent over HTTPS through **Brevo** (`BREVO_API_KEY`, free 300/day, verified
+    single sender), with SMTP as the fallback for local development.
+  - Hiring notifications are sent on a background thread, so the request returns immediately.
+  - Sign-in codes are still sent before the response, so the user knows whether delivery worked.
+- **Frontend split into chunks.** The candidate dashboard, recruiter dashboard, profile and admin
+  pages load on demand (`React.lazy`). Main bundle: 491 KB → 234 KB (gzip 132 → 71 KB).
+- **Browser caching.** Hashed files under `/assets/` are cached for a year
+  (`Cache-Control: immutable`).

@@ -1,14 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { LayoutDashboard, Loader2, LogOut, ShieldCheck, User } from 'lucide-react';
-import CandidateDashboard from './components/CandidateDashboard';
-import RecruiterDashboard from './components/RecruiterDashboard';
+const CandidateDashboard = lazy(() => import('./components/CandidateDashboard'));   // loaded only when needed
+const RecruiterDashboard = lazy(() => import('./components/RecruiterDashboard'));   // loaded only when needed
 import LoginPage from './components/LoginPage';
-import ProfilePage from './components/ProfilePage';
+const ProfilePage = lazy(() => import('./components/ProfilePage'));   // loaded only when needed
 import BrandLogo from './components/BrandLogo';
 import LandingPage from './components/LandingPage';
 import ChatAssistant from './components/ChatAssistant';
 import NotificationBell from './components/NotificationBell';
-import AdminPanel from './components/AdminPanel';
+const AdminPanel = lazy(() => import('./components/AdminPanel'));   // loaded only when needed
 import { apiRequest, setAuthToken, friendlyError } from './services/api';
 
 // Key name used to persist authentication session token in browser LocalStorage
@@ -346,6 +346,7 @@ export default function App() {
         </div>
       </header>
       <main key={page} className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
+        <Suspense fallback={<div className="flex justify-center py-24"><Loader2 className="animate-spin text-blue-600" size={32} /></div>}>
         {page === 'admin' && user.isAdmin ? (
           <AdminPanel />
         ) : page === 'profile' ? (
@@ -376,6 +377,7 @@ export default function App() {
             onInitialJobOpened={() => rememberJob('')}
           />
         )}
+              </Suspense>
       </main>
       <ChatAssistant token={token} user={user} />
     </div>
