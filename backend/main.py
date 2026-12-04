@@ -291,6 +291,8 @@ def ensure_database():
         db.notifications.create_index([("user_id", 1), ("created_at", -1)])
         db.interview_schedules.create_index("application_id")
         db.assessment_attempts.create_index("application_id")
+        db.proctor_snapshots.create_index("application_id")
+        db.proctor_snapshots.create_index("expires_at", expireAfterSeconds=0)   # test photos are deleted automatically
         db.applications.create_index([("userId", 1), ("jobId", 1)], unique=True)
         db.jobs.create_index("recruiterId")
         db.candidates.create_index("user_id", unique=True)
@@ -1374,7 +1376,7 @@ def delete_job(job_id: str, token: str):
         raise HTTPException(status_code=404, detail="Job not found.")
     # Remove the job's applications and everything recorded for them in the hiring pipeline
     application_ids = [item["id"] for item in db.applications.find({"jobId": job_id}, {"id": 1})]
-    for collection in ("assessment_attempts", "interview_schedules", "technical_assessments", "interviews",
+    for collection in ("assessment_attempts", "proctor_snapshots", "interview_schedules", "technical_assessments", "interviews",
                        "ai_evaluations", "score_overrides", "final_decisions", "notifications"):
         db[collection].delete_many({"application_id": {"$in": application_ids}})
     db.applications.delete_many({"jobId": job_id})

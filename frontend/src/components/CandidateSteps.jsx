@@ -22,14 +22,50 @@ const KIND_ICON = { applied: UserCheck, screening: ClipboardCheck, assessment: C
 const when = (iso) => { try { return new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); } catch { return iso; } };
 
 // Test-integrity summary shown to the recruiter next to the score
-function IntegrityNote({ integrity }) {
+function IntegrityNote({ integrity, applicationId }) {
+  const [photos, setPhotos] = useState(null);
+  const [error, setError] = useState('');
   if (!integrity) return null;
-  const { left_test: left, away_seconds: away, copy_paste_attempts: copies, flagged } = integrity;
-  if (!left && !copies) return <p className="mt-2 text-xs font-semibold text-emerald-700">✓ No integrity warnings: stayed on the test the whole time.</p>;
+  const { left_test: left = 0, away_seconds: away = 0, copy_paste_attempts: copies = 0, flagged,
+    no_face: noFace = 0, looking_away: lookingAway = 0, multiple_faces: others = 0, camera_off: cameraOff = 0, devtools_or_second_screen: tools = 0,
+    fullscreen_exits: fullscreen = 0, camera_proctored: proctored, snapshots = 0 } = integrity;
+  const issues = [
+    left && `left the test ${left}× (${away}s away)`,
+    copies && `${copies} copy/paste attempt${copies > 1 ? 's' : ''}`,
+    noFace && `face not visible ${noFace}×`,
+    lookingAway && `looked away from the screen ${lookingAway}×`,
+    others && `another person visible ${others}×`,
+    cameraOff && `camera turned off ${cameraOff}×`,
+    fullscreen && `left full screen ${fullscreen}×`,
+    tools && `developer tools / second screen ${tools}×`,
+  ].filter(Boolean);
+  const loadPhotos = () => apiRequest(`/api/applications/${applicationId}/assessment/snapshots`).then(setPhotos).catch((e) => setError(friendlyError(e)));
   return (
-    <div className={`mt-2 rounded-xl border px-3 py-2 text-xs ${flagged ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
-      <strong>{flagged ? '⚠ Possible outside help' : 'Minor warnings'}:</strong> left the test {left}× ({away}s away){copies ? `, ${copies} copy/paste attempt${copies > 1 ? 's' : ''}` : ''}.
-      {flagged && ' Ask the candidate to explain their answers in the interview.'}
+    <div className="mt-2 space-y-2">
+      {!issues.length
+        ? <p className="text-xs font-semibold text-emerald-700">✓ No integrity warnings{proctored ? ': camera on and face visible the whole time.' : ': stayed on the test the whole time.'}</p>
+        : <div className={`rounded-xl border px-3 py-2 text-xs ${flagged ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+            <strong>{flagged ? '⚠ Possible outside help' : 'Minor warnings'}:</strong> {issues.join(', ')}.
+            {flagged && ' Check the photos and ask the candidate to explain their answers in the interview.'}
+          </div>}
+      {proctored && applicationId && (
+        photos === null
+          ? <button type="button" onClick={loadPhotos} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">📷 View camera photos ({snapshots})</button>
+          : <div>
+              <p className="text-xs font-bold text-slate-600">Camera photos ({photos.length}) <span className="font-normal text-slate-400">· private to you, deleted after 90 days</span></p>
+              <div className="mt-1.5 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                {photos.map((p) => (
+                  <a key={p.id} href={p.image} download={`test-photo-${p.reason}.jpg`} className="block overflow-hidden rounded-lg border border-slate-200">
+                    <img src={p.image} alt={`Test photo: ${p.reason}`} loading="lazy" className="aspect-[4/3] w-full object-cover" />
+                    <span className={`block px-1.5 py-0.5 text-[10px] font-bold ${p.reason === 'periodic' || p.reason === 'start' ? 'bg-slate-50 text-slate-500' : 'bg-red-50 text-red-700'}`}>
+                      {p.reason.replace(/_/g, ' ')} · {new Date(p.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+      )}
+      {error && <p className="text-xs text-red-600">{error}</p>}
     </div>
   );
 }
@@ -232,7 +268,7 @@ export default function CandidateSteps({ application, onClose, onChanged }) {
                   ) : journey.assessment.attempt?.submitted ? (
                     <div>
                       <p className="text-lg font-bold text-slate-900">Test score: {journey.assessment.attempt.score}% {journey.assessment.attempt.passed ? <span className="text-emerald-600">· passed</span> : <span className="text-amber-600">· below pass mark ({journey.assessment.pass_mark}%)</span>}</p>
-                      <IntegrityNote integrity={journey.assessment.attempt.integrity} />
+                      <IntegrityNote integrity={journey.assessment.attempt.integrity} applicationId={application.id} />
                     </div>
                   ) : (
                     <p className="text-slate-600"><Clock size={15} className="mr-1 inline" /> {journey.assessment.question_count} questions · {journey.assessment.duration_minutes} min · pass mark {journey.assessment.pass_mark}%. {current === selected ? (journey.assessment.attempt ? 'The candidate has started the test.' : 'Waiting for the candidate to take the test (they were emailed when moved to this step).') : 'Move the candidate to this step to open the test for them.'}</p>

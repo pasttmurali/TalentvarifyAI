@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { CalendarClock, CheckCircle2, Circle, Clock, FileSignature, Lightbulb, Loader2, Printer, Timer, Video, X, XCircle } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, CalendarClock, CheckCircle2, Circle, Clock, FileSignature, Lightbulb, Loader2, Maximize, Printer, Timer, Video, X, XCircle } from 'lucide-react';
 import { apiRequest, friendlyError } from '../services/api';
 import { revealOnOpen } from '../services/format';
+import { useProctoring } from '../services/proctoring';
 
 const PREP_TIPS = {
   assessment: ['Revise data structures & algorithms (arrays, hash maps, trees, sorting, Big-O).', 'Refresh OOP and SOLID principles.', 'Read each question carefully; the timer starts when you open the test.'],
@@ -15,6 +16,16 @@ function formatWhen(iso) {
 }
 
 /* ------------------------------- Online test runner ------------------------------- */
+// Every rule must be accepted (ticked) before the test can start
+const TEST_RULES = [
+  'The timer starts when I click Start test and keeps running even if I close or refresh the page. The test is submitted automatically when time runs out, and I can take it only once.',
+  'I will stay on this tab in full screen. Switching tabs, windows or apps, or leaving full screen, is recorded and shown to the recruiter.',
+  'My camera stays on until the end. I will keep my face visible and my eyes on the screen. Looking away, leaving my seat or another person appearing is detected by AI and a photo is saved as evidence.',
+  'I will not use my phone, another person, AI tools (ChatGPT etc.), search engines or a second screen. Copy, paste, right-click and developer tools are blocked and recorded.',
+  'My questions and answer options are in a random order, different from other candidates. I may be asked to explain my answers in the interview.',
+  'I agree to camera monitoring for this test. Photos are encrypted, shown only to the recruiter of this job, and deleted automatically after 90 days.',
+];
+
 function TestRunner({ applicationId, onClose, onSubmitted }) {
   const [started, setStarted] = useState(false);          // rules screen first, then the test
   const [test, setTest] = useState(null);
@@ -29,14 +40,23 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
   const awaySince = useRef(null);
 
   // Report an integrity event to the server (best effort, never blocks the test)
-  const report = (type, durationMs = 0) => {
+  const report = useCallback((type, durationMs = 0) => {
     apiRequest(`/api/applications/${applicationId}/assessment/event`, { method: 'POST', body: JSON.stringify({ type, duration_ms: durationMs }) }).catch(() => {});
-  };
-  const warn = (message) => { setWarnings((n) => n + 1); setWarning(message); window.setTimeout(() => setWarning(''), 5000); };
+  }, [applicationId]);
+  const warn = useCallback((message) => { setWarnings((n) => n + 1); setWarning(message); window.setTimeout(() => setWarning(''), 6000); }, []);
+  const [accepted, setAccepted] = useState({});            // every rule must be ticked
+  const allAccepted = TEST_RULES.every((_, index) => accepted[index]);
+  const [notFullscreen, setNotFullscreen] = useState(false);
+  // Live camera + AI face checks while the test runs (see services/proctoring.js)
+  const proctor = useProctoring({ applicationId, running: Boolean(test && !result), report, warn });
+  const goFullscreen = () => document.documentElement.requestFullscreen?.().then(() => setNotFullscreen(false)).catch(() => {});
 
   const begin = () => {
+    if (!proctor.cameraReady || !allAccepted) return;
     setStarted(true);
-    apiRequest(`/api/applications/${applicationId}/assessment/start`, { method: 'POST' })
+    goFullscreen();                                             // not available on iPhone; never blocks the test
+    if (window.screen?.isExtended) report('second_screen');    // a second monitor is connected
+    apiRequest(`/api/applications/${applicationId}/assessment/start`, { method: 'POST', body: JSON.stringify({ camera_consent: true }) })
       .then((data) => { setTest(data); setSecondsLeft(data.seconds_left); })
       .catch((e) => setError(friendlyError(e)));
   };
@@ -46,7 +66,8 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
     submittedRef.current = true; setSubmitting(true);
     try {
       const data = await apiRequest(`/api/applications/${applicationId}/assessment/submit`, { method: 'POST', body: JSON.stringify({ answers }) });
-      setResult(data); onSubmitted();
+      setResult(data); onSubmitted(); proctor.stopCamera();
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     } catch (e) { setError(friendlyError(e)); submittedRef.current = false; } finally { setSubmitting(false); }
   };
 
@@ -78,6 +99,16 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
     const onCopy = block('copy_attempt');
     const onPaste = block('paste_attempt');
     const onContext = (event) => event.preventDefault();
+    const onFullscreen = () => {
+      if (!document.fullscreenElement && document.fullscreenEnabled) { setNotFullscreen(true); report('fullscreen_exit'); warn('You left full screen. Please return to full screen. This is recorded.'); }
+    };
+    const onKey = (event) => {
+      const key = String(event.key || '').toLowerCase();
+      const devtools = key === 'f12' || ((event.ctrlKey || event.metaKey) && event.shiftKey && ['i', 'j', 'c'].includes(key)) || ((event.ctrlKey || event.metaKey) && key === 'u');
+      if (devtools) { event.preventDefault(); report('devtools_attempt'); warn('Developer tools are not allowed during the test. This is recorded.'); }
+    };
+    document.addEventListener('fullscreenchange', onFullscreen);
+    window.addEventListener('keydown', onKey, true);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('blur', onBlur);
     window.addEventListener('focus', onFocus);
@@ -93,6 +124,8 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
       document.removeEventListener('cut', onCopy);
       document.removeEventListener('paste', onPaste);
       document.removeEventListener('contextmenu', onContext);
+      document.removeEventListener('fullscreenchange', onFullscreen);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [test, result]);
 
@@ -109,6 +142,24 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
         {(!started || result || error) && <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close"><X size={20} /></button>}
       </header>
       {warning && <div className="bg-amber-500 px-4 py-2 text-center text-sm font-bold text-white" role="alert">{warning}</div>}
+      {test && !result && proctor.cameraLost && (
+        <div className="flex flex-wrap items-center justify-center gap-3 bg-red-600 px-4 py-2 text-sm font-bold text-white" role="alert">
+          Camera is off. Turn it on to continue the test.
+          <button type="button" onClick={proctor.startCamera} className="rounded-lg bg-white px-3 py-1 text-red-700">Turn camera on</button>
+        </div>
+      )}
+      {test && !result && notFullscreen && (
+        <div className="flex flex-wrap items-center justify-center gap-3 bg-slate-900 px-4 py-2 text-sm font-bold text-white">
+          Please stay in full screen.
+          <button type="button" onClick={goFullscreen} className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1 text-slate-900"><Maximize size={14} /> Full screen</button>
+        </div>
+      )}
+      {started && !result && (
+        <div className={`fixed bottom-4 left-4 z-[60] w-28 overflow-hidden rounded-xl border-2 border-white bg-slate-900 shadow-xl sm:w-36 ${test ? '' : 'hidden'}`} aria-label="Your camera">
+          <video ref={proctor.videoRef} muted playsInline autoPlay className="aspect-[4/3] w-full -scale-x-100 object-cover" />
+          <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />{proctor.aiReady ? 'AI proctored' : 'Live'}</span>
+        </div>
+      )}
       <main className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto max-w-3xl">
           {error && <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">{error}</p>}
@@ -117,16 +168,32 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
           {!started && (
             <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
               <h3 className="text-xl font-extrabold text-slate-900">Before you start</h3>
-              <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-6 text-slate-700">
-                <li>The timer starts as soon as you click <strong>Start test</strong> and keeps running even if you close or refresh the page.</li>
-                <li>The test is submitted automatically when time runs out. You can take it <strong>only once</strong>.</li>
-                <li><strong>Stay on this tab.</strong> Switching to another tab, window or app is recorded and shown to the recruiter.</li>
-                <li>Copying, pasting and right-click are disabled during the test.</li>
-                <li>Your questions and answer options are in a random order, different from other candidates.</li>
-                <li>Answer on your own. In the interview you may be asked to explain your answers.</li>
+              <p className="mt-1 text-sm text-slate-500">Read and tick every rule. The test opens only after you accept all of them.</p>
+              <ul className="mt-4 space-y-2">
+                {TEST_RULES.map((rule, index) => (
+                  <li key={index}>
+                    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm leading-6 transition ${accepted[index] ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-white hover:border-blue-200'}`}>
+                      <input type="checkbox" checked={Boolean(accepted[index])} onChange={(e) => setAccepted((cur) => ({ ...cur, [index]: e.target.checked }))} className="mt-1 h-4 w-4 shrink-0 accent-blue-600" />
+                      <span className="text-slate-700">{rule}</span>
+                    </label>
+                  </li>
+                ))}
               </ul>
+              <div className="mt-5 flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center">
+                <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden rounded-xl bg-slate-900 sm:w-48">
+                  <video ref={proctor.videoRef} muted playsInline autoPlay className={`h-full w-full -scale-x-100 object-cover ${proctor.cameraReady ? '' : 'hidden'}`} />
+                  {!proctor.cameraReady && <div className="flex h-full items-center justify-center text-slate-400"><Camera size={32} /></div>}
+                </div>
+                <div className="min-w-0 flex-1 space-y-2 text-sm">
+                  {proctor.cameraReady
+                    ? <p className="font-bold text-emerald-700">✓ Camera is on. Sit facing the screen with your face clearly visible and well lit.</p>
+                    : <button type="button" onClick={proctor.startCamera} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 font-bold text-white"><Camera size={16} /> Turn on camera</button>}
+                  {proctor.cameraError && <p className="text-red-600">{proctor.cameraError}</p>}
+                  <p className="text-xs leading-5 text-slate-500"><strong className="text-slate-700">Your privacy:</strong> the AI check runs on your own device; video is never sent or recorded. Only small photos are saved, encrypted, visible only to the recruiter of this job, and deleted automatically after 90 days. No audio is used and nothing is used to train AI.</p>
+                </div>
+              </div>
               <div className="mt-6 flex flex-wrap gap-2">
-                <button type="button" onClick={begin} className="rounded-xl bg-blue-600 px-6 py-3 font-bold text-white">I understand · Start test</button>
+                <button type="button" onClick={begin} disabled={!proctor.cameraReady || !allAccepted} className="rounded-xl bg-blue-600 px-6 py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">I understand · Start test</button>
                 <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-6 py-3 font-bold text-slate-700 hover:bg-slate-50">Not now</button>
               </div>
             </div>

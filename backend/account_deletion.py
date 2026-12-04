@@ -18,7 +18,7 @@ from storage import delete_remote_images
 
 APPLICATION_CHILD_COLLECTIONS = (
     "ai_evaluations", "interviews", "technical_assessments", "score_overrides", "final_decisions",
-    "assessment_attempts", "interview_schedules", "notifications",
+    "assessment_attempts", "interview_schedules", "notifications", "proctor_snapshots",
 )
 
 

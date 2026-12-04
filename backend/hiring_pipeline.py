@@ -18,7 +18,7 @@ import mailer
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from database import db
 from validation import clean_text, looks_like_spam
@@ -55,7 +55,11 @@ QUESTION_BANK = [
 ]
 
 
-INTEGRITY_EVENTS = {"tab_hidden", "window_blur", "copy_attempt", "paste_attempt", "fullscreen_exit"}
+INTEGRITY_EVENTS = {"tab_hidden", "window_blur", "copy_attempt", "paste_attempt", "fullscreen_exit",
+                    # camera proctoring (checked in the candidate's browser)
+                    "no_face", "multiple_faces", "looking_away", "camera_off", "devtools_attempt", "second_screen"}
+MAX_PROCTOR_SNAPSHOTS = 80          # evidence photos stored per test attempt
+PROCTOR_RETENTION_DAYS = int(os.getenv("PROCTOR_RETENTION_DAYS", "90") or 90)   # photos are deleted automatically
 
 
 def integrity_summary(attempt):
@@ -66,9 +70,18 @@ def integrity_summary(attempt):
     away_seconds = round(float(events.get("away_ms", 0)) / 1000)
     left = int(events.get("tab_hidden", 0)) + int(events.get("window_blur", 0))
     copies = int(events.get("copy_attempt", 0)) + int(events.get("paste_attempt", 0))
-    flagged = left >= 3 or away_seconds >= 60 or copies >= 3
+    no_face = int(events.get("no_face", 0))
+    looking_away = int(events.get("looking_away", 0))
+    others = int(events.get("multiple_faces", 0))
+    camera_off = int(events.get("camera_off", 0))
+    tools = int(events.get("devtools_attempt", 0)) + int(events.get("second_screen", 0))
+    flagged = (left >= 3 or away_seconds >= 60 or copies >= 3 or no_face >= 3 or others >= 1 or looking_away >= 5
+               or camera_off >= 1 or tools >= 1 or int(events.get("fullscreen_exit", 0)) >= 3)
     return {"left_test": left, "away_seconds": away_seconds, "copy_paste_attempts": copies,
-            "fullscreen_exits": int(events.get("fullscreen_exit", 0)), "flagged": flagged}
+            "fullscreen_exits": int(events.get("fullscreen_exit", 0)), "no_face": no_face, "looking_away": looking_away,
+            "multiple_faces": others, "camera_off": camera_off, "devtools_or_second_screen": tools,
+            "camera_proctored": bool(attempt.get("camera_consent")), "snapshots": int(attempt.get("snapshot_count", 0)),
+            "flagged": flagged}
 
 
 # Times in emails are shown in the company's local time zone (default Sri Lanka).
@@ -578,7 +591,7 @@ def build_pipeline_router(require_session, generate_json=None):
                 "offer": application.get("offer"), "feedback": application.get("rejectionFeedback") if stage == REJECTED else None}
 
     @router.post("/applications/{application_id}/assessment/start")
-    def start_assessment(application_id: str, token: str):
+    def start_assessment(application_id: str, token: str, payload: dict | None = None):
         user = require_session(token)
         if user["role"] != "candidate":
             raise HTTPException(403, "Only the candidate can take this test.")
@@ -602,7 +615,9 @@ def build_pipeline_router(require_session, generate_json=None):
             attempt = {"id": identifier(), "application_id": application_id, "candidate_id": user["id"], "job_id": job["id"],
                        "started_at": started, "deadline": started + timedelta(minutes=int(assessment.get("duration_minutes", 30))),
                        "question_ids": [q["id"] for q in chosen], "option_order": option_order,
-                       "integrity": {"tab_hidden": 0, "window_blur": 0, "copy_attempt": 0, "paste_attempt": 0, "fullscreen_exit": 0, "away_ms": 0}}
+                       "integrity": {"tab_hidden": 0, "window_blur": 0, "copy_attempt": 0, "paste_attempt": 0, "fullscreen_exit": 0, "away_ms": 0},
+                       # The candidate agreed to camera monitoring before the timer started
+                       "camera_consent": bool((payload or {}).get("camera_consent")), "snapshot_count": 0}
             db.assessment_attempts.insert_one(attempt)
         deadline = attempt["deadline"] if attempt["deadline"].tzinfo else attempt["deadline"].replace(tzinfo=timezone.utc)
         by_id = {q["id"]: q for q in assessment["questions"]}
@@ -682,6 +697,51 @@ def build_pipeline_router(require_session, generate_json=None):
             away_ms = 0
         db.assessment_attempts.update_one({"id": attempt["id"]}, {"$inc": {f"integrity.{event}": 1, "integrity.away_ms": away_ms}})
         return {"recorded": True}
+
+    @router.post("/applications/{application_id}/assessment/snapshot")
+    async def assessment_snapshot(application_id: str, token: str, file: UploadFile = File(...), reason: str = Form("periodic")):
+        """Store a small camera photo taken during the test (periodic, or when a check fails)."""
+        user = require_session(token)
+        if user["role"] != "candidate":
+            raise HTTPException(403, "Only the candidate's test can send photos.")
+        get_application(user, application_id)
+        attempt = latest_attempt(application_id)
+        if not attempt or attempt.get("submitted_at"):
+            return {"stored": False}
+        if int(attempt.get("snapshot_count", 0)) >= MAX_PROCTOR_SNAPSHOTS:
+            return {"stored": False}
+        content = await file.read(400 * 1024 + 1)
+        if not content or len(content) > 400 * 1024:
+            raise HTTPException(413, "The photo is too large.")
+        from validation import verify_image_bytes
+        verify_image_bytes(content, "image/jpeg")
+        # Privacy: photos are encrypted (AES-256-GCM) and kept in the database, never on a public
+        # URL; only the recruiter who owns the job can view them, and they expire automatically.
+        from crypto_fields import encrypt_bytes
+        reason = reason if reason in INTEGRITY_EVENTS | {"periodic", "start"} else "periodic"
+        db.proctor_snapshots.insert_one({"id": identifier(), "application_id": application_id, "attempt_id": attempt["id"],
+                                         "candidate_id": user["id"], "image": encrypt_bytes(content), "reason": reason,
+                                         "created_at": _now(), "expires_at": _now() + timedelta(days=PROCTOR_RETENTION_DAYS)})
+        db.assessment_attempts.update_one({"id": attempt["id"]}, {"$inc": {"snapshot_count": 1}})
+        return {"stored": True}
+
+    @router.get("/applications/{application_id}/assessment/snapshots")
+    def assessment_snapshots(application_id: str, token: str):
+        """Evidence photos for the recruiter who owns the job (newest first)."""
+        user = require_session(token)
+        if user["role"] != "recruiter":
+            raise HTTPException(403, "Only the recruiter can view test photos.")
+        get_application(user, application_id)
+        import base64
+        from crypto_fields import decrypt_bytes
+        photos = []
+        for item in db.proctor_snapshots.find({"application_id": application_id}).sort("created_at", -1).limit(MAX_PROCTOR_SNAPSHOTS):
+            data = decrypt_bytes(item.get("image") or b"")
+            if data:
+                photos.append({"id": item["id"], "reason": item["reason"], "created_at": item["created_at"],
+                               "image": "data:image/jpeg;base64," + base64.b64encode(bytes(data)).decode()})
+        audit(db, "proctor_photos_viewed", user["id"], "application", application_id, {"count": len(photos)})
+        return photos
 
     @router.post("/applications/{application_id}/offer/respond")
     def respond_offer(application_id: str, payload: dict, token: str):

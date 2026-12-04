@@ -294,3 +294,61 @@ Documented in RELEASE_NOTES_2026-11.md, under *Pre-production hardening*:
   - Application cards use 3 equal action buttons, with Withdraw as a red button.
   - The Recruiter Home buttons no longer wrap word by word.
 - `serverSelectionTimeoutMS` was raised to 15 s, to survive Atlas primary elections.
+
+## 16. Online test: live camera proctoring
+- **Camera required.** On the "Before you start" screen the candidate turns on the camera, sees a
+  preview and ticks a consent box. **Start test** stays disabled until both are done. During the
+  test a small live preview ("AI proctored") stays in the corner.
+- **AI face checks in the browser.** Google MediaPipe Face Detector (`services/proctoring.js`,
+  loaded from jsDelivr) runs every 2 s. No video is streamed to the server.
+
+  | Event | Trigger | Effect |
+  |---|---|---|
+  | `no_face` | No face for about 6 s (left the seat or looked away) | Warning + evidence photo |
+  | `multiple_faces` | More than one face (someone helping) | Warning + evidence photo |
+  | `camera_off` | Camera turned off | Red bar until the camera is back on |
+
+- **Photos.**
+  - Taken at the start and every 60 s. Event photos are limited to one per type every 30 s, and
+    there are at most 80 photos per attempt.
+  - Stored with `storage.save_image` (Cloudinary) in `proctor_snapshots`.
+  - Endpoints: `POST /api/applications/{id}/assessment/snapshot` (candidate) and
+    `GET …/assessment/snapshots` (job owner only).
+  - Deleted with the application, the job or the account.
+- **Full screen.** The test opens in full screen. Leaving it is recorded (`fullscreen_exit`) and
+  shows a *Return to full screen* bar. iPhone Safari has no fullscreen API, so this check is
+  skipped there.
+- **Tools.**
+  - F12, Ctrl+Shift+I/J/C and Ctrl+U are blocked and recorded (`devtools_attempt`).
+  - A second monitor (`screen.isExtended`) is recorded (`second_screen`).
+  - Existing checks still apply: leaving the tab or window, copy, paste and right-click.
+- **Recruiter view** (Selection steps → Online assessment):
+  - The integrity note lists every issue.
+  - **⚠ Possible outside help** is shown when another person is visible, the camera is turned off,
+    developer tools are used, or the face is missing 3 or more times.
+  - **View camera photos** opens the evidence gallery, with each photo labelled by reason and time.
+- **Limits.** This reduces cheating; it does not prevent all of it. A phone held outside the
+  camera's view, or a second person out of frame, cannot be detected. Pair the test with the
+  structured interview.
+- Tests: `backend/tests/test_proctoring.py`.
+
+### 16a. Eye contact, rule acceptance and privacy
+- **Eyes on the screen.**
+  - The face check now uses MediaPipe **Face Landmarker**, with head rotation and eye-gaze scores.
+  - Head turned more than 28° sideways or 22° up/down, or eyes looking sideways or down (for
+    example at a phone), for about 4 s records `looking_away`, saves a photo and warns the
+    candidate. This repeats every ~18 s while they keep looking away.
+  - The attempt is flagged at 5 or more.
+- **Every rule must be accepted.** The "Before you start" screen lists 6 rules, each with its own
+  checkbox. Topics: timer, tabs and full screen, camera and eyes, no phone/people/AI tools, random
+  questions, consent. **Start test** is enabled only when all 6 are ticked and the camera is on.
+- **Privacy.**
+  - Test photos are no longer uploaded to Cloudinary. They are **encrypted with AES-256-GCM and
+    stored in MongoDB**, with no public URL.
+  - Only the recruiter who owns the job can view them, through
+    `GET /api/applications/{id}/assessment/snapshots`, which decrypts and returns data URLs. Each
+    viewing is written to the audit log.
+  - Photos are **deleted automatically after 90 days** (MongoDB TTL on `expires_at`;
+    `PROCTOR_RETENTION_DAYS`), and also when the application, job or account is deleted.
+  - Face analysis runs only on the candidate's device. Video is never sent or recorded, no audio
+    is used, and nothing is used for AI training. The candidate sees this on the rules screen.
