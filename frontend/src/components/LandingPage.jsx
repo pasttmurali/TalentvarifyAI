@@ -119,8 +119,8 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
   return (
     <main className="min-h-screen text-slate-900">
       {/* SECTION 1: Floating Navigation Bar */}
-      <header className="sticky top-0 z-30 h-[73px] px-3 pt-3 sm:px-6">
-        <div className={`mx-auto flex max-w-7xl items-center justify-between gap-3 rounded-full border px-3 py-2 transition-all duration-300 sm:px-4 ${
+      <header className="sticky top-0 z-30 min-h-[73px] px-3 pt-3 sm:px-6">
+        <div className={`mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-3xl border px-3 py-2 transition-all duration-300 min-[480px]:flex-nowrap min-[480px]:rounded-full sm:px-4 ${
           scrolled
             ? 'border-blue-100 bg-white/85 shadow-[0_12px_40px_-18px_rgb(20_92_130/0.45)] backdrop-blur-xl'
             : 'border-white/70 bg-white/50 backdrop-blur-md'
@@ -129,7 +129,8 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
             <div className="origin-left scale-90"><BrandLogo /></div>
           </a>
 
-          <div className="relative hidden min-w-0 flex-1 justify-center min-[480px]:flex">
+          {/* Phones: the scrollable link bar is a full-width second row. Wider screens: in the middle. */}
+          <div className="relative order-last flex w-full min-w-0 justify-center min-[480px]:order-none min-[480px]:w-auto min-[480px]:flex-1">
           {canScroll.left && <button type="button" onClick={() => scrollNav(-1)} aria-label="Scroll menu left" className="absolute left-0 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white text-blue-700 shadow-soft ring-1 ring-blue-100 hover:bg-blue-50"><ChevronLeft size={16} /></button>}
           {canScroll.right && <button type="button" onClick={() => scrollNav(1)} aria-label="Scroll menu right" className="absolute right-0 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white text-blue-700 shadow-soft ring-1 ring-blue-100 hover:bg-blue-50"><ChevronRight size={16} /></button>}
           <nav

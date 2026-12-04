@@ -279,3 +279,18 @@ Documented in RELEASE_NOTES_2026-11.md, under *Pre-production hardening*:
   pages load on demand (`React.lazy`). Main bundle: 491 KB → 234 KB (gzip 132 → 71 KB).
 - **Browser caching.** Hashed files under `/assets/` are cached for a year
   (`Cache-Control: immutable`).
+
+## 15. Profile saving and phone layout
+- **Profile records now survive a refresh.** Saving a language, work experience, education,
+  project or certificate wrote to its collection (`candidate_languages` …), but the profile read
+  the copy embedded in `candidates`, so the item seemed lost after a refresh. The profile now
+  reads the collections. Candidates can also remove any of their records (**✕** on each item),
+  including ones extracted from the CV. Verified: all 5 sections are added, still shown after a
+  reload, and removed.
+- **Phone layout.**
+  - The notification panel is full width under the header (it was cut off on the left).
+  - The landing-page link bar shows as a swipeable second row on phones.
+  - The Google sign-in button fits its container.
+  - Application cards use 3 equal action buttons, with Withdraw as a red button.
+  - The Recruiter Home buttons no longer wrap word by word.
+- `serverSelectionTimeoutMS` was raised to 15 s, to survive Atlas primary elections.

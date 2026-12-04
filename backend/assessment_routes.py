@@ -62,6 +62,13 @@ def build_assessment_router(require_session):
         if user["role"] == "recruiter" and not db.jobs.find_one({"id": item["jobId"], "recruiterId": user["id"]}): raise HTTPException(404, "Application not found.")
         return item
 
+    RECORD_COLLECTIONS = {"experience": "candidate_experience", "education": "candidate_education",
+                          "projects": "candidate_projects", "certifications": "candidate_certifications",
+                          "languages": "candidate_languages"}
+
+    def records(collection, cid):
+        return [clean(x) for x in db[collection].find({"candidate_id": cid}, {"_id": 0}).sort([("created_at", 1), ("updated_at", 1)])]
+
     @router.get("/candidates/me/structured")
     def structured_profile(token: str):
         user = require_session(token); cid = user["id"]
@@ -71,11 +78,10 @@ def build_assessment_router(require_session):
         return {
             "candidate": cand,
             "skills": skills_formatted,
-            "experience": cand.get("experience") or [],
-            "projects": cand.get("projects") or [],
-            "education": cand.get("education") or [],
-            "certifications": cand.get("certifications") or [],
-            "languages": cand.get("languages") or [],
+            # Records live in their own collections (CV import and manual edits both write there).
+            # The copy embedded in `candidates` is only a fallback for very old profiles.
+            **{section: (records(collection, cid) or cand.get(section) or [])
+               for section, collection in RECORD_COLLECTIONS.items()},
             "cv_analyses": [clean(x) for x in db.cv_documents.find({"candidate_id": cid}, {"_id": 0, "content": 0, "raw_gemini_result": 0}).sort("uploaded_at", -1)],
             "github": clean(db.candidate_github.find_one({"candidate_id": cid})),
             "linkedin": clean(db.linkedin_evidence_snapshots.find_one({"candidate_id": cid}, sort=[("verified_at", -1)])),
@@ -167,7 +173,8 @@ def build_assessment_router(require_session):
             "languages": "candidate_languages",
         }
         if section not in collections: raise HTTPException(404, "Profile section not found.")
-        result = db[collections[section]].delete_one({"id": record_id, "candidate_id": user["id"], "source": "candidate_manual"})
+        # Candidates may remove any of their own records, including ones extracted from their CV
+        result = db[collections[section]].delete_one({"id": record_id, "candidate_id": user["id"]})
         if not result.deleted_count: raise HTTPException(404, "Editable profile record not found.")
         audit(db, "profile_record_deleted", user["id"], "candidate", user["id"], {"section": section, "record_id": record_id})
         return {"ok": True}

@@ -82,13 +82,18 @@ export default function NotificationBell() {
         {data.unread > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">{data.unread > 9 ? '9+' : data.unread}</span>}
       </button>
       {open && (
-        <div className="absolute right-0 top-12 z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-fade-up">
-          <p className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">Notifications</p>
-          <ul className="max-h-96 overflow-y-auto">
+        // Phones: fixed full-width panel under the header (the bell is not at the screen edge, so an
+        // anchored panel would be cut off). Larger screens: dropdown anchored to the bell.
+        <div className="fixed inset-x-3 top-[72px] z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-fade-up sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[360px]">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <p className="text-sm font-bold text-slate-900">Notifications</p>
+            <button type="button" onClick={() => setOpen(false)} aria-label="Close notifications" className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 sm:hidden"><X size={18} /></button>
+          </div>
+          <ul className="max-h-[min(24rem,calc(100dvh-140px))] overflow-y-auto overscroll-contain">
             {data.items.map((item) => (
               <li key={item.id} className={`border-b border-slate-50 px-4 py-3 text-sm ${item.read ? '' : 'bg-blue-50/60'}`}>
                 <p className="font-semibold text-slate-900">{item.title}</p>
-                <p className="mt-0.5 text-slate-600">{item.body}</p>
+                <p className="mt-0.5 break-words text-slate-600 [overflow-wrap:anywhere]">{item.body}</p>
                 <p className="mt-1 text-xs text-slate-400">{timeAgo(item.created_at)}</p>
               </li>
             ))}

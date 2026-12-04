@@ -347,22 +347,22 @@ export default function RecruiterDashboard({
           </div>
         </div>
       )}
-      <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900">Recruiter Home</h2>
-          <p className="mt-1 text-slate-500">Manage your job offers, review verified candidates, and inspect technical evidence.</p>
+      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">Recruiter Home</h2>
+          <p className="mt-1 max-w-xl text-sm leading-6 text-slate-500 sm:text-base">Manage your job offers, review verified candidates, and inspect technical evidence.</p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:flex-row">
         <button
           type="button"
           onClick={() => setShowFairness(true)}
-          className="flex items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-5 py-2.5 font-semibold text-blue-700 hover:bg-blue-50"
+          className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-50 sm:px-5"
         >
           Fairness report
         </button>
         <button
           onClick={openNewJob}
-          className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 font-semibold text-white hover:bg-blue-700"
+          className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-700 sm:px-5"
         >
           <Plus size={18} />
           Post New Job

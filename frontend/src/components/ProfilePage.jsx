@@ -1021,6 +1021,9 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount, onPh
             onAdded={(section, item) =>
               setStructured((current) => ({ ...current, [section]: [...(current[section] || []).filter((old) => old.id !== item.id), item] }))
             }
+            onRemoved={(section, id) =>
+              setStructured((current) => ({ ...current, [section]: (current[section] || []).filter((old) => old.id !== id) }))
+            }
           />
         )}
 
@@ -1406,7 +1409,7 @@ function EvidenceMetric({ label, value, icon }) {
   );
 }
 
-function StructuredSections({ data, token, onAdded }) {
+function StructuredSections({ data, token, onAdded, onRemoved }) {
   const empty = {
     languages: { language: '', speaking_level: '', reading_level: '', writing_level: '' },
     projects: { name: '', description: '', technologies: '', soft_skills: '' },
@@ -1426,6 +1429,14 @@ function StructuredSections({ data, token, onAdded }) {
   const [open, setOpen] = useState('');
   const [error, setError] = useState('');
   const [expandedLists, setExpandedLists] = useState({});
+  const remove = async (section, item) => {
+    if (!item?.id || !window.confirm('Remove this item from your profile?')) return;
+    setError('');
+    try {
+      await apiRequest(`/api/candidates/me/${section}/${encodeURIComponent(item.id)}?token=${encodeURIComponent(token)}`, { method: 'DELETE' });
+      onRemoved?.(section, item.id);
+    } catch (err) { setError(friendlyError(err)); }
+  };
   const add = async (section) => {
     setError('');
     try {
@@ -1571,7 +1582,13 @@ function StructuredSections({ data, token, onAdded }) {
           <div className="mt-3 space-y-2">
             {(data?.[section.key] || []).length ? (
               (expandedLists[section.key] ? data[section.key] : data[section.key].slice(0, RECORD_PREVIEW)).map((item, index) => (
-                <div key={item.id || index} className="flex min-w-0 flex-col gap-0.5 rounded-xl border-l-4 border-blue-400 bg-slate-50/80 py-3 pl-4 pr-3 text-sm text-slate-600 ring-1 ring-slate-100 [&_b]:text-slate-900">
+                <div key={item.id || index} className="group/rec relative flex min-w-0 flex-col gap-0.5 rounded-xl border-l-4 border-blue-400 bg-slate-50/80 py-3 pl-4 pr-10 text-sm text-slate-600 ring-1 ring-slate-100 [&_b]:text-slate-900">
+                  {item.id && (
+                    <button type="button" onClick={() => remove(section.key, item)} aria-label="Remove" title="Remove"
+                      className="absolute right-2 top-2 rounded-lg p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600">
+                      <X size={15} />
+                    </button>
+                  )}
                   {section.render(item)}
                   <small className="mt-1 break-words text-blue-600 [overflow-wrap:anywhere]">
                     {(item.sources || [item.source])

@@ -82,7 +82,9 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
         },
       });
       googleButton.current.innerHTML = '';
-      window.google.accounts.id.renderButton(googleButton.current, { theme: 'outline', size: 'large', width: 360, text: mode === 'login' ? 'signin_with' : 'signup_with' });
+      // Google draws a fixed-width button: fit it to the container so it is never cut off on phones
+      const buttonWidth = Math.max(200, Math.min(360, Math.floor(googleButton.current.getBoundingClientRect().width || 300)));
+      window.google.accounts.id.renderButton(googleButton.current, { theme: 'outline', size: 'large', width: buttonWidth, text: mode === 'login' ? 'signin_with' : 'signup_with' });
     };
     let script = document.querySelector('script[data-google-identity]');
     if (!script) {
@@ -236,7 +238,7 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
               Create account: choose Candidate or Recruiter first. */}
           {/* Google button is always visible. When creating an account without a role chosen yet,
               Google verifies the email first and the role is asked right after. */}
-          <div ref={googleButton} className="flex min-h-11 w-full justify-center"/>
+          <div ref={googleButton} className="flex min-h-11 w-full max-w-full justify-center overflow-hidden"/>
         </>}
         {pendingGoogleCredential && <div className="w-full space-y-4">
           {notice && <p className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">{notice}</p>}

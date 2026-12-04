@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Briefcase, CheckCircle, Clock3, FileText, Loader2, MapPin, Search, Target, Upload, X } from 'lucide-react';
+import { AlertCircle, Briefcase, CheckCircle, Clock3, FileText, Loader2, MapPin, Search, Target, Trash2, Upload, X } from 'lucide-react';
 import { apiForm, apiRequest, friendlyError } from '../services/api';
 import ApplicationJourney from './ApplicationJourney';
 import CvReviewModal from './CvReviewModal';
@@ -642,7 +642,7 @@ function ApplicationCard({ application, job, progressOpen, detailsOpen, onToggle
   return (
     <article className={`group relative overflow-hidden rounded-2xl border bg-white shadow-sm transition-shadow duration-200 hover:shadow-lg ${open ? 'border-blue-300 ring-4 ring-blue-50' : 'border-slate-200 hover:border-blue-200'}`}>
       <div className={`absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b ${bar}`} />
-      <div className="flex flex-col gap-5 p-5 pl-6 sm:flex-row sm:items-center">
+      <div className="flex items-start gap-3 p-4 pl-5 sm:items-center sm:gap-5 sm:p-5 sm:pl-6">
         <div className="flex min-w-0 flex-1 items-start gap-4">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-50 to-blue-100 text-blue-700 ring-1 ring-blue-100 transition group-hover:scale-105"><Briefcase size={22} /></div>
           <div className="min-w-0">
@@ -657,17 +657,17 @@ function ApplicationCard({ application, job, progressOpen, detailsOpen, onToggle
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-3 sm:flex-col sm:items-center sm:gap-1" title="Your match score for this job">
-          <div className="relative flex h-16 w-16 items-center justify-center rounded-full" style={{ background: `conic-gradient(${ring} ${score * 3.6}deg, #e8f4f8 0deg)` }}>
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-sm font-extrabold text-slate-900">{fmt(application.score)}%</div>
+        <div className="flex shrink-0 flex-col items-center gap-1" title="Your match score for this job">
+          <div className="relative flex h-14 w-14 items-center justify-center rounded-full sm:h-16 sm:w-16" style={{ background: `conic-gradient(${ring} ${score * 3.6}deg, #e8f4f8 0deg)` }}>
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-xs font-extrabold text-slate-900 sm:h-12 sm:w-12 sm:text-sm">{fmt(application.score)}%</div>
           </div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Match</span>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3 pl-6">
-        <button type="button" onClick={onToggleProgress} aria-expanded={progressOpen} className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${progressOpen ? 'bg-blue-700 text-white shadow-inner' : 'bg-blue-600 text-white shadow-sm hover:bg-blue-700'}`}><Target size={14} />{progressOpen ? 'Hide progress' : 'Track progress'}</button>
-        <button type="button" onClick={onToggleDetails} aria-expanded={detailsOpen} className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${detailsOpen ? 'border-blue-300 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:text-blue-700'}`}><FileText size={14} />{detailsOpen ? 'Hide details' : 'Review details'}</button>
-        <button type="button" onClick={onWithdraw} className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-50"><X size={14} />Withdraw</button>
+      <div className="grid grid-cols-3 gap-2 border-t border-slate-100 bg-slate-50/60 p-3 sm:flex sm:items-center sm:px-5 sm:py-3 sm:pl-6">
+        <button type="button" onClick={onToggleProgress} aria-expanded={progressOpen} className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition sm:px-3.5 ${progressOpen ? 'bg-blue-700 text-white shadow-inner' : 'bg-blue-600 text-white shadow-sm hover:bg-blue-700'}`}><Target size={14} className="shrink-0" /><span>{progressOpen ? 'Hide progress' : 'Track progress'}</span></button>
+        <button type="button" onClick={onToggleDetails} aria-expanded={detailsOpen} className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-bold transition sm:px-3.5 ${detailsOpen ? 'border-blue-300 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:text-blue-700'}`}><FileText size={14} className="shrink-0" /><span>{detailsOpen ? 'Hide details' : 'Review details'}</span></button>
+        <button type="button" onClick={onWithdraw} className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-white px-2 py-2 text-xs font-bold text-red-600 shadow-sm transition hover:border-red-600 hover:bg-red-600 hover:text-white active:scale-[0.98] sm:ml-auto sm:px-3.5"><Trash2 size={14} className="shrink-0" /><span>Withdraw</span></button>
       </div>
       {children}
     </article>

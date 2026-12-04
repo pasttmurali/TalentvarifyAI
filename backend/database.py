@@ -22,7 +22,7 @@ MONGODB_DB = os.getenv("MONGODB_DB", "talentverify")
 # - appname="TalentVerifyAI": Identifies this application in MongoDB server logs
 # - tz_aware=True: Ensures all stored dates preserve UTC timezone accuracy
 mongo_options = {
-    "serverSelectionTimeoutMS": 5000,
+    "serverSelectionTimeoutMS": 15000,   # 15 s: tolerates Atlas primary elections and slow first TLS connects
     "appname": "TalentVerifyAI",
     "tz_aware": True,
 }
