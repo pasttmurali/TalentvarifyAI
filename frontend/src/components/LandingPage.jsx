@@ -120,17 +120,17 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
     <main className="min-h-screen text-slate-900">
       {/* SECTION 1: Floating Navigation Bar */}
       <header className="sticky top-0 z-30 min-h-[73px] px-3 pt-3 sm:px-6">
-        <div className={`mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-3xl border px-3 py-2 transition-all duration-300 min-[480px]:flex-nowrap min-[480px]:rounded-full sm:px-4 ${
+        <div className={`mx-auto flex max-w-7xl items-center justify-between gap-2 rounded-full border px-2 py-2 transition-all duration-300 sm:gap-3 sm:px-4 ${
           scrolled
             ? 'border-blue-100 bg-white/85 shadow-[0_12px_40px_-18px_rgb(20_92_130/0.45)] backdrop-blur-xl'
             : 'border-white/70 bg-white/50 backdrop-blur-md'
         }`}>
           <a href="#top" className="shrink-0 rounded-full" aria-label="TalentVerifyAI home">
-            <div className="origin-left scale-90"><BrandLogo /></div>
+            <div className="origin-left scale-90"><BrandLogo textFromSm /></div>
           </a>
 
-          {/* Phones: the scrollable link bar is a full-width second row. Wider screens: in the middle. */}
-          <div className="relative order-last flex w-full min-w-0 justify-center min-[480px]:order-none min-[480px]:w-auto min-[480px]:flex-1">
+          {/* One row on every device: logo, then the swipeable link bar in the middle, then actions */}
+          <div className="relative flex min-w-0 flex-1 justify-center">
           {canScroll.left && <button type="button" onClick={() => scrollNav(-1)} aria-label="Scroll menu left" className="absolute left-0 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white text-blue-700 shadow-soft ring-1 ring-blue-100 hover:bg-blue-50"><ChevronLeft size={16} /></button>}
           {canScroll.right && <button type="button" onClick={() => scrollNav(1)} aria-label="Scroll menu right" className="absolute right-0 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white text-blue-700 shadow-soft ring-1 ring-blue-100 hover:bg-blue-50"><ChevronRight size={16} /></button>}
           <nav
@@ -165,7 +165,7 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
           </nav>
           </div>
 
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2 min-[480px]:ml-0">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button onClick={onSignIn} className="group hidden items-center gap-2 whitespace-nowrap rounded-full px-3 py-2.5 text-sm font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-800 sm:flex md:px-4">
               <LogIn size={16} className="text-blue-500 transition group-hover:translate-x-0.5" /> Sign in
             </button>

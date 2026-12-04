@@ -183,7 +183,7 @@ app.add_middleware(
 )
 
 # Firewall + rate limits + access log. Added last, so it runs first for every request.
-TRUSTED_ORIGINS = set(cors_origins) | {os.getenv("FRONTEND_URL", "").strip(), "https://talentvarify-ai-theta.vercel.app",
+TRUSTED_ORIGINS = set(cors_origins) | {os.getenv("FRONTEND_URL", "").strip(), "https://talentvarify-ai-theta.vercel.app", "https://talentvarifyai.vercel.app",
                                        "http://localhost:5173", "http://127.0.0.1:5173"}
 app.add_middleware(security_layer.SecurityMiddleware)
 

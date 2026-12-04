@@ -16,6 +16,6 @@ services:
       - key: ENVIRONMENT
         value: production
       - key: FRONTEND_URL
-        value: https://talentvarify-ai-theta.vercel.app
+        value: https://talentvarifyai.vercel.app
       - key: CORS_ORIGINS
-        value: https://talentvarify-ai-theta.vercel.app
+        value: https://talentvarifyai.vercel.app
