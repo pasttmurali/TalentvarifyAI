@@ -14,6 +14,36 @@ import { apiForm } from './api';
  * - Turning the camera off is reported.
  * If the detector can't load (old browser, blocked CDN) the camera and photos still work.
  */
+const IN_APP_BROWSER = /FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)|GSA\//i;
+
+/** A clear, device-specific explanation of why the camera could not start. */
+async function cameraErrorMessage(error) {
+  const name = error?.name || '';
+  const android = /Android/i.test(navigator.userAgent);
+  if (IN_APP_BROWSER.test(navigator.userAgent)) {
+    return 'This page is open inside another app (WhatsApp, Gmail, Facebook…), which cannot use the camera. Tap ⋮ and choose "Open in Chrome", then start the test there.';
+  }
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    let state = '';
+    try { state = (await navigator.permissions.query({ name: 'camera' })).state; } catch { /* not supported */ }
+    if (state === 'denied') {
+      return android
+        ? 'Camera is blocked for this website in Chrome. Tap the icon at the left of the address bar → Permissions → Camera → Allow (or Reset permissions), then reload the page.'
+        : 'Camera is blocked for this website. Click the camera / lock icon in the address bar, allow the camera, then reload the page.';
+    }
+    return android
+      ? 'The camera was not allowed. Check: Phone Settings → Apps → Chrome → Permissions → Camera → Allow, then reload this page and tap Allow when asked.'
+      : 'The camera was not allowed. Reload the page and click Allow when your browser asks for the camera.';
+  }
+  if (name === 'NotReadableError' || name === 'AbortError') {
+    return 'The camera is being used by another app (Camera, WhatsApp, Zoom…). Close that app, then try again.';
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    return 'No camera was found on this device. Connect a camera and try again.';
+  }
+  return 'The camera could not start. Reload the page and try again.';
+}
+
 const MP_VERSION = '0.10.14';
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 const FACE_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
@@ -81,7 +111,14 @@ export function useProctoring({ applicationId, running, report, warn }) {
     setCameraError('');
     if (!navigator.mediaDevices?.getUserMedia) { setCameraError('This browser cannot use a camera. Please use Chrome, Edge or Safari.'); return false; }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' }, audio: false });
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' }, audio: false });
+      } catch (first) {
+        // Some phones reject the size / front-camera hints; retry with the plainest request.
+        if (first?.name === 'NotAllowedError' || first?.name === 'SecurityError') throw first;
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
       streamRef.current = stream;
       stream.getVideoTracks().forEach((track) => {
         track.onended = () => { setCameraLost(true); setCameraReady(false); report?.('camera_off'); warn?.('Your camera turned off. Turn it back on to continue. This is recorded.'); };
@@ -91,9 +128,7 @@ export function useProctoring({ applicationId, running, report, warn }) {
       loadFaceDetector().then((detector) => setAiReady(Boolean(detector)));
       return true;
     } catch (error) {
-      setCameraError(error?.name === 'NotAllowedError'
-        ? 'Camera permission was blocked. Allow the camera in your browser settings (the camera icon in the address bar) and try again.'
-        : 'No camera was found. Connect a camera and try again.');
+      setCameraError(await cameraErrorMessage(error));
       return false;
     }
   }, [attach, report, warn]);
