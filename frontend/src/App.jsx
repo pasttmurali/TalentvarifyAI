@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutDashboard, Loader2, LogOut, User } from 'lucide-react';
+import { LayoutDashboard, Loader2, LogOut, ShieldCheck, User } from 'lucide-react';
 import CandidateDashboard from './components/CandidateDashboard';
 import RecruiterDashboard from './components/RecruiterDashboard';
 import LoginPage from './components/LoginPage';
@@ -8,6 +8,7 @@ import BrandLogo from './components/BrandLogo';
 import LandingPage from './components/LandingPage';
 import ChatAssistant from './components/ChatAssistant';
 import NotificationBell from './components/NotificationBell';
+import AdminPanel from './components/AdminPanel';
 import { apiRequest, setAuthToken, friendlyError } from './services/api';
 
 // Key name used to persist authentication session token in browser LocalStorage
@@ -270,6 +271,12 @@ export default function App() {
                 <User size={17} className="transition-transform group-hover:scale-110" />
                 <span className="hidden md:inline">Profile</span>
               </button>
+              {user.isAdmin && (
+                <button onClick={() => setPage('admin')} className={navButton(page === 'admin')} aria-current={page === 'admin' ? 'page' : undefined}>
+                  <ShieldCheck size={17} className="transition-transform group-hover:scale-110" />
+                  <span className="hidden md:inline">Admin</span>
+                </button>
+              )}
             </nav>
             <div className="hidden items-center gap-2.5 border-l border-slate-200 pl-3 lg:flex">
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-500 text-xs font-bold text-white ring-2 ring-white shadow-glow">{initials}</span>
@@ -293,7 +300,9 @@ export default function App() {
         </div>
       </header>
       <main key={page} className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
-        {page === 'profile' ? (
+        {page === 'admin' && user.isAdmin ? (
+          <AdminPanel />
+        ) : page === 'profile' ? (
           <ProfilePage user={user} token={token} onSave={saveProfile} onDeleteAccount={deleteAccount} />
         ) : user.role === 'recruiter' ? (
           <RecruiterDashboard

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 from cv_normalization import calculate_duration_months, calculate_merged_experience_years, is_soft_skill_candidate, canonicalize_skill_name
+from crypto_fields import encrypt
 
 PROFILE_CATEGORIES = ("technical_skills", "experience", "projects", "education", "certifications", "github_evidence", "job_relevance")
 CATEGORIES = (*PROFILE_CATEGORIES, "technical_assessment", "structured_interview")
@@ -388,7 +389,7 @@ def save_extraction(db, candidate_id, extraction, document_id, file_name, model_
     headline_val = personal_info.get("headline") or personal_info.get("professional_title")
     if headline_val: user_fields["headline"] = headline_val
     if personal_info.get("location"): user_fields["location"] = personal_info["location"]
-    if personal_info.get("phone"): user_fields["phone"] = personal_info["phone"]
+    if personal_info.get("phone"): user_fields["phone"] = encrypt(personal_info["phone"])
     bio_val = personal_info.get("bio") or data.get("professional_summary")
     if bio_val: user_fields["bio"] = bio_val
     merged_exp_years = calculate_merged_experience_years(data.get("experience") or [])
@@ -541,7 +542,7 @@ def save_manual_profile(db, user, changes):
         personal = {
             "full_name": changes.get("name", user.get("name")),
             "email": user.get("email"),
-            "phone": changes.get("phone", user.get("phone")),
+            "phone": encrypt(changes.get("phone", user.get("phone"))),
             "location": changes.get("location", user.get("location")),
             "headline": changes.get("headline", user.get("headline")),
             "company": changes.get("company", user.get("company")),
@@ -637,7 +638,7 @@ def save_manual_profile(db, user, changes):
             "personal_info": {
                 "full_name": changes.get("name", user.get("name")),
                 "email": user.get("email"),
-                "phone": changes.get("phone", user.get("phone")),
+                "phone": encrypt(changes.get("phone", user.get("phone"))),
                 "headline": changes.get("headline", user.get("headline")),
                 "bio": changes.get("bio", user.get("bio")),
             },

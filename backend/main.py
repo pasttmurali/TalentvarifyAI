@@ -3,6 +3,7 @@ from pathlib import Path as _Path
 # Allow both "uvicorn main:app" (from backend/) and "uvicorn backend.main:app" (from repo root, Render)
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))
 
+import security_layer
 from fastapi import FastAPI, Form, File, UploadFile, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -35,6 +36,7 @@ import dns.resolver
 from dotenv import load_dotenv
 from database import connect_database, db
 from error_handling import install_error_handlers
+from crypto_fields import decrypt, encrypt, encrypt_bytes, is_encrypted
 from storage import save_image
 from validation import clean_choice, clean_list, clean_number, clean_phone, clean_text, clean_url, looks_like_spam, verify_image_bytes
 from cv_document import extract_cv_content, find_github_profile_url, find_linkedin_profile_url, infer_cv_sections_from_text
@@ -179,6 +181,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Firewall + rate limits + access log. Added last, so it runs first for every request.
+TRUSTED_ORIGINS = set(cors_origins) | {os.getenv("FRONTEND_URL", "").strip(), "https://talentvarify-ai-theta.vercel.app",
+                                       "http://localhost:5173", "http://127.0.0.1:5173"}
+app.add_middleware(security_layer.SecurityMiddleware)
+
 # WHY THIS STEP: GZipMiddleware compresses response payloads larger than 1KB by up to 80%,
 # significantly speeding up network response times on the frontend!
 app.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -193,18 +200,34 @@ INITIAL_JOBS = [
 ]
 
 
+PASSWORD_ITERATIONS = 600_000   # PBKDF2-HMAC-SHA256, OWASP 2023 recommendation
+
+
 def hash_password(password, salt=None):
+    """Salted PBKDF2-HMAC-SHA256. Format: pbkdf2_sha256$<iterations>$<salt>$<hex digest>."""
     salt = salt or secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 210000).hex()
-    return f"{salt}${digest}"
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), PASSWORD_ITERATIONS).hex()
+    return f"pbkdf2_sha256${PASSWORD_ITERATIONS}${salt}${digest}"
 
 
 def verify_password(password, stored):
+    """Constant-time check. Also accepts the older "<salt>$<digest>" format (210,000 iterations)."""
     try:
-        salt, _ = stored.split("$", 1)
-        return secrets.compare_digest(hash_password(password, salt), stored)
-    except (AttributeError, ValueError):
+        parts = str(stored).split("$")
+        if len(parts) == 4 and parts[0] == "pbkdf2_sha256":
+            iterations, salt, digest = int(parts[1]), parts[2], parts[3]
+        elif len(parts) == 2:
+            iterations, (salt, digest) = 210_000, parts
+        else:
+            return False
+        candidate = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), iterations).hex()
+        return secrets.compare_digest(candidate, digest)
+    except (AttributeError, ValueError, TypeError):
         return False
+
+
+def password_needs_rehash(stored):
+    return not str(stored or "").startswith(f"pbkdf2_sha256${PASSWORD_ITERATIONS}$")
 
 
 def public_document(document):
@@ -214,7 +237,9 @@ def public_document(document):
     if isinstance(document, ObjectId):
         return str(document)
     if isinstance(document, dict):
-        return {key: public_document(value) for key, value in document.items() if key not in {"_id", "passwordHash"}}
+        return {key: public_document(value) for key, value in document.items() if key not in {"_id", "passwordHash", "failedLogins", "lockedUntil"}}
+    if is_encrypted(document):
+        return decrypt(document)
     if isinstance(document, (list, tuple)):
         return [public_document(value) for value in document]
     return document
@@ -244,13 +269,22 @@ def ensure_database():
         return
     try:
         connect_database()
+        security_layer.configure(db, TRUSTED_ORIGINS)
         candidate_repo.ensure_indexes()
         github_repo.ensure_indexes()
         analysis_repo.ensure_indexes()
         job_repo.ensure_indexes()
 
         db.users.create_index("email", unique=True)
-        db.sessions.create_index("token", unique=True)
+        # Sessions are looked up by the SHA-256 hash of the token; the old plain-token index is removed
+        try:
+            if "token_1" in db.sessions.index_information():
+                db.sessions.drop_index("token_1")
+        except PyMongoError:
+            pass
+        db.sessions.create_index("token", sparse=True)
+        db.sessions.create_index("tokenHash", unique=True, sparse=True)
+        db.sessions.create_index("userId")
         db.sessions.create_index("expiresAt", expireAfterSeconds=0)  # MongoDB removes expired sessions
         db.rate_limits.create_index("expiresAt", expireAfterSeconds=0)
         db.notifications.create_index([("user_id", 1), ("created_at", -1)])
@@ -321,13 +355,27 @@ def health():
 
 
 SESSION_TTL_DAYS = max(1, int(os.getenv("SESSION_TTL_DAYS", "7") or 7))
+MAX_FAILED_LOGINS = 5      # wrong passwords before the account is locked
+LOCKOUT_MINUTES = 15
 
 
-def new_session(user_id):
-    """Create a login session that expires after SESSION_TTL_DAYS."""
+SESSION_IDLE_HOURS = max(1, int(os.getenv("SESSION_IDLE_HOURS", "12") or 12))
+ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
+
+
+def token_hash(token):
+    """Session tokens are stored only as SHA-256 hashes: a database leak cannot be used to log in."""
+    return hashlib.sha256(str(token).encode()).hexdigest()
+
+
+def new_session(user_id, request=None):
+    """Create a login session (absolute expiry SESSION_TTL_DAYS, idle expiry SESSION_IDLE_HOURS)."""
     token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
-    db.sessions.insert_one({"token": token, "userId": user_id, "createdAt": now, "expiresAt": now + timedelta(days=SESSION_TTL_DAYS)})
+    agent = request.headers.get("user-agent", "")[:300] if request is not None else ""
+    db.sessions.insert_one({"tokenHash": token_hash(token), "userId": user_id, "createdAt": now, "lastSeenAt": now,
+                            "expiresAt": now + timedelta(days=SESSION_TTL_DAYS),
+                            "ip": client_ip(request) if request is not None else None, "userAgent": agent})
     return token
 
 
@@ -341,21 +389,53 @@ def require_session(token):
     ensure_database()
     if not token:
         raise HTTPException(status_code=401, detail="Please sign in again.")
-    session = db.sessions.find_one({"token": token})
+    hashed = token_hash(token)
+    session = db.sessions.find_one({"tokenHash": hashed})
+    if not session:
+        # Sessions created before token hashing: accept once and convert to a hashed record
+        session = db.sessions.find_one_and_update({"token": token}, {"$set": {"tokenHash": hashed}, "$unset": {"token": ""}})
     if not session:
         raise HTTPException(status_code=401, detail="Please sign in again.")
-    # Sessions expire: new ones carry expiresAt, older ones fall back to createdAt + TTL
-    expires_at = _as_utc(session.get("expiresAt")) or ((_as_utc(session.get("createdAt")) or datetime.now(timezone.utc)) + timedelta(days=SESSION_TTL_DAYS))
-    if expires_at <= datetime.now(timezone.utc):
-        db.sessions.delete_one({"token": token})
+    now = datetime.now(timezone.utc)
+    expires_at = _as_utc(session.get("expiresAt")) or ((_as_utc(session.get("createdAt")) or now) + timedelta(days=SESSION_TTL_DAYS))
+    last_seen = _as_utc(session.get("lastSeenAt")) or _as_utc(session.get("createdAt")) or now
+    if expires_at <= now or last_seen + timedelta(hours=SESSION_IDLE_HOURS) <= now:
+        db.sessions.delete_one({"_id": session["_id"]})
         raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
+    if now - last_seen > timedelta(minutes=5):   # sliding idle timeout, written at most every 5 minutes
+        db.sessions.update_one({"_id": session["_id"]}, {"$set": {"lastSeenAt": now}})
     user_id = session.get("userId") or session.get("user_id")
     user = db.users.find_one({"id": user_id}) if user_id else None
     if not user:
-        raise HTTPException(status_code=401, detail="Session user no longer exists.")
+        raise HTTPException(status_code=401, detail="Please sign in again.")
+    if user.get("disabled"):
+        db.sessions.delete_many({"userId": user_id})
+        raise HTTPException(status_code=403, detail="This account has been disabled. Please contact support.")
     require_verified_account(user)
-    return public_document(user)
+    user = public_document(user)
+    user["isAdmin"] = bool(user.get("isAdmin")) or str(user.get("email") or "").lower() in ADMIN_EMAILS
+    security_layer.remember_user(user)          # for the access log
+    return user
 
+
+def user_payload(account):
+    """The signed-in user as sent to the browser, including whether they are an administrator."""
+    user = public_document(account)
+    user["isAdmin"] = bool(user.get("isAdmin")) or str(user.get("email") or "").lower() in ADMIN_EMAILS
+    return user
+
+
+@app.get("/api/me")
+def current_account(token: str):
+    return require_session(token)
+
+
+def require_admin(token):
+    """Role-based access: only administrators (isAdmin or listed in ADMIN_EMAILS)."""
+    user = require_session(token)
+    if not user.get("isAdmin"):
+        raise HTTPException(status_code=403, detail="Administrator access is required.")
+    return user
 
 
 def require_candidate_access(user, candidate_id):
@@ -489,11 +569,29 @@ def authenticate(payload: AuthRequest, request: Request):
         raise HTTPException(status_code=400, detail="Create new accounts with an email verification code or Google sign-in.")
     else:
         account = db.users.find_one({"email": email})
+        now = datetime.now(timezone.utc)
+        locked_until = _as_utc(account.get("lockedUntil")) if account else None
+        if locked_until and locked_until > now:
+            minutes = max(1, int((locked_until - now).total_seconds() // 60) + 1)
+            raise HTTPException(status_code=429, detail=f"Too many failed sign-in attempts. Try again in {minutes} minutes, or use Forgot password.")
         if not account or not verify_password(payload.password, account.get("passwordHash")):
+            if account:
+                failures = int(account.get("failedLogins") or 0) + 1
+                update = {"failedLogins": failures}
+                if failures >= MAX_FAILED_LOGINS:
+                    update = {"failedLogins": 0, "lockedUntil": now + timedelta(minutes=LOCKOUT_MINUTES)}
+                    security_layer.log_event("account_locked", client_ip(request), request.scope, f"{failures} failed passwords", account["id"])
+                db.users.update_one({"id": account["id"]}, {"$set": update})
             raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+        if account.get("disabled"):
+            raise HTTPException(status_code=403, detail="This account has been disabled. Please contact support.")
         require_verified_account(account)
-    token = new_session(account["id"])
-    return {"token": token, "user": public_document(account)}
+        reset = {"failedLogins": 0, "lastLoginAt": now}
+        if password_needs_rehash(account.get("passwordHash")):
+            reset["passwordHash"] = hash_password(payload.password)
+        db.users.update_one({"id": account["id"]}, {"$set": reset, "$unset": {"lockedUntil": ""}})
+    token = new_session(account["id"], request)
+    return {"token": token, "user": user_payload(account)}
 
 
 def normalized_email(value: str) -> str:
@@ -526,8 +624,10 @@ def ensure_deliverable_email_domain(email: str):
 
 def create_session(account):
     require_verified_account(account)
+    if account.get("disabled"):
+        raise HTTPException(status_code=403, detail="This account has been disabled. Please contact support.")
     token = new_session(account["id"])
-    return {"token": token, "user": public_document(account)}
+    return {"token": token, "user": user_payload(account)}
 
 
 def deliver_otp(email: str, code: str):
@@ -754,6 +854,8 @@ def update_profile(payload: DocumentPayload, token: str):
                 combined.append(item)
         changes["skills"] = ", ".join(combined)
 
+    if changes.get("phone"):
+        changes["phone"] = encrypt(changes["phone"])   # AES-256-GCM at rest
     save_manual_profile(db, user, changes)
     updated = db.users.find_one_and_update({"id": user["id"]}, {"$set": changes}, return_document=ReturnDocument.AFTER)
     return public_document(updated)
@@ -1630,7 +1732,7 @@ def delete_my_account(payload: DeleteAccountRequest, token: str, request: Reques
 @app.delete("/api/session")
 def logout(token: str):
     ensure_database()
-    db.sessions.delete_one({"token": token})
+    db.sessions.delete_many({"$or": [{"tokenHash": token_hash(token)}, {"token": token}]})
     return {"ok": True}
 
 MAX_CV_SIZE = 10 * 1024 * 1024
@@ -1802,7 +1904,7 @@ async def import_cv(file: UploadFile = File(...), token: str = ""):
             raise HTTPException(status_code=403, detail="Only candidates can upload a CV.")
         document_id = identifier()
         db.cv_documents.insert_one({"id": document_id, "candidate_id": user["id"], "file_name": file.filename,
-            "content_type": file.content_type, "content": content, "uploaded_at": utcnow(), "parsing_status": "processing"})
+            "content_type": file.content_type, "content": encrypt_bytes(content), "uploaded_at": utcnow(), "parsing_status": "processing"})
         response["document_id"] = document_id
         linkedin_url = find_linkedin_profile_url(text, document_links)
         if linkedin_url:
@@ -2285,3 +2387,6 @@ app.include_router(build_pipeline_router(require_session, generate_gemini_json))
 # Fairness & funnel report (four-fifths rule on location, education and evidence groups)
 from fairness_report import build_fairness_router
 app.include_router(build_fairness_router(require_session))
+
+from admin_routes import build_admin_router
+app.include_router(build_admin_router(db, require_admin, public_document))

@@ -91,6 +91,7 @@ export async function apiRequest(path, options = {}) {
     path = extracted.path;
     const bearer = extracted.token || authToken;
     if (bearer && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${bearer}`);
+    headers.set("X-Requested-With", "TalentVerifyAI");   // the API firewall only accepts requests from this app
 
     // WHY THIS STEP: If sending a JSON payload string, we must tell the server
     // that the Content-Type is 'application/json'. We skip this if sending FormData (file uploads),
