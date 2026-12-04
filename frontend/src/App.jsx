@@ -57,6 +57,7 @@ export default function App() {
   const [page, setPage] = useState('dashboard'); // Navigation view state ('dashboard' | 'profile')
   const [loading, setLoading] = useState(Boolean(token)); // Spinner loading state
   const [startupError, setStartupError] = useState(''); // Global startup error message
+  const [reloadKey, setReloadKey] = useState(0);         // bump to retry loading after a temporary error
   const [authMode, setAuthMode] = useState(null); // Auth modal mode ('login' | 'register' | null)
   const [pendingJobId, setPendingJobId] = useState(readPendingJob); // Job to open right after sign-in
   const rememberJob = (jobId) => { storePendingJob(jobId); setPendingJobId(jobId || ''); };
@@ -73,22 +74,44 @@ export default function App() {
       return;
     }
 
-    // If logged in, fetch complete app data (user account, jobs, applications)
-    apiRequest(`/api/app-data?token=${encodeURIComponent(token)}`)
-      .then((data) => {
-        setUser(data.user);
-        setJobs(data.jobs || []);
-        setApplications(data.applications || []);
-      })
-      .catch((error) => {
-        // Invalid or expired token: clear session and reset to unauthenticated state
-        storeToken('');
-        setToken('');
-        setUser(null);
-        setStartupError(friendlyError(error));
-      })
-      .finally(() => setLoading(false));
-  }, [token]);
+    // If logged in, fetch complete app data (user account, jobs, applications).
+    // Only a rejected session (401) signs the user out. Temporary problems (server waking up,
+    // network hiccup, rate limit) are retried, so a page refresh never logs anyone out by accident.
+    let cancelled = false;
+    const loadAppData = async () => {
+      const waits = [0, 3000, 8000, 15000];
+      for (let attempt = 0; attempt < waits.length; attempt += 1) {
+        if (waits[attempt]) await new Promise((resolve) => setTimeout(resolve, waits[attempt]));
+        if (cancelled) return;
+        try {
+          const data = await apiRequest(`/api/app-data?token=${encodeURIComponent(token)}`);
+          if (cancelled) return;
+          setUser(data.user);
+          setJobs(data.jobs || []);
+          setApplications(data.applications || []);
+          setStartupError('');
+          setLoading(false);
+          return;
+        } catch (error) {
+          if (cancelled) return;
+          if (error.status === 401) {          // session really expired or revoked
+            storeToken('');
+            setToken('');
+            setUser(null);
+            setStartupError(friendlyError(error));
+            setLoading(false);
+            return;
+          }
+          if (attempt === waits.length - 1) {  // keep the session; let the user try again
+            setStartupError(friendlyError(error));
+            setLoading(false);
+          }
+        }
+      }
+    };
+    loadAppData();
+    return () => { cancelled = true; };
+  }, [token, reloadKey]);
 
   // STEP 2: Handle user Login and Registration requests
   const handleAuth = async (credentials) => {
@@ -203,6 +226,29 @@ export default function App() {
   };
 
   // STEP 5: Render Views based on Auth State
+  // View 0: a saved session is being restored (page refresh). Show a loader, never the landing
+  // page, so a refresh doesn't look like a logout. On a temporary error, offer Retry / Sign out.
+  if (token && !user) {
+    return (
+      <div className="relative flex min-h-screen flex-col items-center justify-center gap-4 overflow-hidden px-6 text-center text-slate-800">
+        {startupError && !loading ? (
+          <>
+            <p className="max-w-md text-sm font-semibold text-slate-700">{startupError}</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { setStartupError(''); setLoading(true); setReloadKey((k) => k + 1); }} className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Try again</button>
+              <button type="button" onClick={() => { storeToken(''); setToken(''); setStartupError(''); }} className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">Sign out</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <Loader2 className="relative animate-spin text-blue-600" size={36} />
+            <p className="relative text-sm font-medium text-slate-600">Loading your workspace...</p>
+          </>
+        )}
+      </div>
+    );
+  }
+
   // View 1: Auth Login/Register Screen
   if (!user && authMode) {
     return (
@@ -303,7 +349,7 @@ export default function App() {
         {page === 'admin' && user.isAdmin ? (
           <AdminPanel />
         ) : page === 'profile' ? (
-          <ProfilePage user={user} token={token} onSave={saveProfile} onDeleteAccount={deleteAccount} />
+          <ProfilePage user={user} token={token} onSave={saveProfile} onDeleteAccount={deleteAccount} onPhotoChange={(url) => setUser((current) => ({ ...current, profilePhotoUrl: url }))} />
         ) : user.role === 'recruiter' ? (
           <RecruiterDashboard
             user={user}

@@ -44,7 +44,7 @@ const SKILL_PREVIEW = 12;   // skill badges shown before "See more"
 import DeleteAccount from './DeleteAccount';
 import MoreList from './MoreList';
 
-export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
+export default function ProfilePage({ user, token, onSave, onDeleteAccount, onPhotoChange }) {
   const [form, setForm] = useState({
     name: user.name || '',
     phone: user.phone || '',
@@ -101,17 +101,20 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount }) {
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
   const uploadPhoto = async (file) => {
+    if (photoInputRef.current) photoInputRef.current.value = '';   // so the same file can be chosen again
     if (!file) return;
     setPhotoError('');
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
-      setPhotoError('Choose a JPG, PNG, or WebP image up to 2 MB.');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15 * 1024 * 1024) {
+      setPhotoError('Choose a JPG, PNG, or WebP image up to 15 MB.');
       return;
     }
     setPhotoUploading(true);
     try {
-      const data = new FormData(); data.append('file', file);
+      const upload = await shrinkImage(file);   // phone photos are resized to 800 px (~150 KB) before upload
+      const data = new FormData(); data.append('file', upload);
       const result = await apiForm(`/api/profile/photo?token=${encodeURIComponent(token)}`, data);
       setProfilePhotoUrl(result.profilePhotoUrl);
+      onPhotoChange?.(result.profilePhotoUrl); // update the signed-in user everywhere (header, other pages)
     } catch (error) { setPhotoError(friendlyError(error)); }
     finally { setPhotoUploading(false); }
   };
@@ -1708,4 +1711,26 @@ function Field({ label, value, onChange, placeholder, required, icon, type = 'te
       </div>
     </div>
   );
+}
+
+
+/** Resize an image in the browser (longest side 800 px, JPEG 0.85) so uploads are small and fast. */
+function shrinkImage(file, maxSide = 800) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      if (scale === 1 && file.size <= 2 * 1024 * 1024) { resolve(file); return; }
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => resolve(blob ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : file), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
 }

@@ -37,7 +37,7 @@ from dotenv import load_dotenv
 from database import connect_database, db
 from error_handling import install_error_handlers
 from crypto_fields import decrypt, encrypt, encrypt_bytes, is_encrypted
-from storage import save_image
+from storage import delete_remote_images, save_image
 from validation import clean_choice, clean_list, clean_number, clean_phone, clean_text, clean_url, looks_like_spam, verify_image_bytes
 from cv_document import extract_cv_content, find_github_profile_url, find_linkedin_profile_url, infer_cv_sections_from_text
 from cv_normalization import (
@@ -886,7 +886,10 @@ async def upload_profile_photo(file: UploadFile = File(...), token: str = ""):
         photo_url = save_image(content, filename, UPLOADS_DIR)
     except Exception:
         raise HTTPException(status_code=502, detail="Could not store the photo. Please try again.")
+    previous = (db.users.find_one({"id": user["id"]}, {"profilePhotoUrl": 1}) or {}).get("profilePhotoUrl")
     db.users.update_one({"id": user["id"]}, {"$set": {"profilePhotoUrl": photo_url}})
+    if previous and previous != photo_url:
+        delete_remote_images([previous])   # remove the replaced photo from Cloudinary
     collection = "candidates" if user["role"] == "candidate" else "recruiters"
     db[collection].update_one({"id": user["id"]}, {"$set": {"profile_photo_url": photo_url, "updated_at": utcnow()}}, upsert=True)
     audit(db, "profile_photo_uploaded", user["id"], user["role"], user["id"], {"content_type": file.content_type})
