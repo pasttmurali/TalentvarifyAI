@@ -16,6 +16,6 @@ services:
       - key: ENVIRONMENT
         value: production
       - key: FRONTEND_URL
-        value: https://talentvarifyai.vercel.app
+        value: https://www.talquev.com
       - key: CORS_ORIGINS
-        value: https://talentvarifyai.vercel.app
+        value: https://talquev.com,https://www.talquev.com,https://talentvarifyai.vercel.app
