@@ -219,7 +219,7 @@ export default function ApplicationJourney({ applicationId, candidateName }) {
       <h4 className="text-xs font-bold uppercase tracking-widest text-blue-700">Hiring progress</h4>
 
       {/* Timeline */}
-      <ol className="mt-4 flex gap-0 overflow-x-auto pb-2">
+      <ol className="no-scrollbar mt-4 flex gap-0 overflow-x-auto px-2 pb-2 pt-1.5">
         {journey.stages.map((stage, index) => {
           const done = !rejected && index < currentIndex;
           const active = !rejected && index === currentIndex;

@@ -306,7 +306,7 @@ export default function App() {
       <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 shadow-[0_1px_0_rgb(255_255_255/0.6),0_8px_30px_-20px_rgb(25_26_53/0.35)] backdrop-blur-xl">
         <div className="h-0.5 w-full bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 bg-[length:200%_100%] animate-gradient-pan" />
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6 lg:px-8">
-          <div className="min-w-0"><BrandLogo /></div>
+          <div className="min-w-0"><BrandLogo textFromSm /></div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <nav className="flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50/80 p-1" aria-label="Primary">
               <button onClick={() => setPage('dashboard')} className={navButton(page === 'dashboard')} aria-current={page === 'dashboard' ? 'page' : undefined}>

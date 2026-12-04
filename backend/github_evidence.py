@@ -72,7 +72,7 @@ def _request(path: str, allow_missing=False):
         if exc.code == 404:
             raise GithubVerificationError("GitHub profile was not found.") from exc
         if exc.code in {403, 429}:
-            raise GithubVerificationError("GitHub API rate limit reached. Configure GITHUB_TOKEN or retry later.") from exc
+            raise GithubVerificationError("GitHub is busy right now. Please try again in about an hour") from exc
         raise GithubVerificationError(f"GitHub API returned HTTP {exc.code}.") from exc
     except URLError as exc:
         if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
@@ -105,7 +105,7 @@ def _curl_request(path, headers, allow_missing=False):
         if status == 404:
             raise GithubVerificationError("GitHub profile was not found.")
         if status in {403, 429}:
-            raise GithubVerificationError("GitHub API rate limit reached. Configure GITHUB_TOKEN or retry later.")
+            raise GithubVerificationError("GitHub is busy right now. Please try again in about an hour")
         if result.returncode or not 200 <= status < 300:
             raise GithubVerificationError(f"GitHub API request failed (HTTP {status or 'unknown'}).")
         return json.loads(body), {}

@@ -86,17 +86,20 @@ export default function CvReviewModal({ update, records = {}, fileName, onConfir
   const references = records.references || [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="cv-review-title">
-      <div className="my-6 w-full max-w-3xl rounded-3xl bg-white shadow-2xl">
-        <div className="border-b border-slate-100 px-6 py-5">
-          <h3 id="cv-review-title" className="flex items-center gap-2 text-xl font-extrabold text-slate-900"><CheckCircle2 className="text-emerald-500" size={22} /> Check your CV details</h3>
-          <p className="mt-1 text-sm text-slate-500">We read <strong>{fileName}</strong> with AI. Please check everything below, fix mistakes, remove wrong skills and add missing ones, then save.</p>
-          <p className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+    <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-950/60 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="cv-review-title">
+      <div className="flex h-[100dvh] w-full max-w-3xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:rounded-3xl">
+        <div className="shrink-0 border-b border-slate-100 px-4 py-4 sm:px-6 sm:py-5">
+          <h3 id="cv-review-title" className="flex items-center gap-2 text-lg font-extrabold text-slate-900 sm:text-xl"><CheckCircle2 className="shrink-0 text-emerald-500" size={22} /> Check your CV details</h3>
+          <p className="mt-1 text-xs text-slate-500 sm:text-sm">We read <strong className="break-all">{fileName}</strong> with AI. Please check everything below, fix mistakes, remove wrong skills and add missing ones, then save.</p>
+          <p className="mt-3 hidden items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:flex">
             <AlertCircle size={15} className="mt-0.5 shrink-0" /> AI extraction can miss details or guess wrong, especially for designed or scanned CVs. Recruiters see what you save here.
           </p>
         </div>
 
-        <div className="max-h-[65vh] space-y-6 overflow-y-auto px-6 py-5">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
+          <p className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:hidden">
+            <AlertCircle size={15} className="mt-0.5 shrink-0" /> AI extraction can miss details or guess wrong, especially for designed or scanned CVs. Recruiters see what you save here.
+          </p>
           <section className="grid gap-4 sm:grid-cols-2">
             <Input label="Full name" value={fields.name} onChange={set('name')} />
             <Input label="Professional headline" value={fields.headline} onChange={set('headline')} />
@@ -123,9 +126,9 @@ export default function CvReviewModal({ update, records = {}, fileName, onConfir
                   [FolderGit2, 'Projects', projects.map((p) => p.name || 'Project')],
                   [Award, 'Certifications', certifications.map((c) => `${c.name || 'Certificate'}${c.issuer ? ` · ${c.issuer}` : ''}`)],
                   [Users, 'References', references.map((r) => `${r.name}${r.title ? ` · ${r.title}` : ''}${r.organization ? `, ${r.organization}` : ''}`)]].map(([Icon, label, items]) => (
-                  <div key={label} className="rounded-2xl border border-slate-200 p-3 text-sm">
+                  <div key={label} className="min-w-0 rounded-2xl border border-slate-200 p-3 text-sm">
                     <p className="flex items-center gap-1.5 font-bold text-slate-800"><Icon size={15} className="text-blue-500" /> {label} ({items.length})</p>
-                    <ul className="mt-1.5 space-y-1 text-xs text-slate-600">{items.slice(0, 5).map((item, i) => <li key={i} className="truncate">• {item}</li>)}</ul>
+                    <ul className="mt-1.5 space-y-1 text-xs text-slate-600">{items.slice(0, 5).map((item, i) => <li key={i} className="break-words [overflow-wrap:anywhere]">• {item}</li>)}</ul>
                     {!items.length && <p className="mt-1 text-xs text-slate-400">None found</p>}
                   </div>
                 ))}
@@ -135,8 +138,8 @@ export default function CvReviewModal({ update, records = {}, fileName, onConfir
           )}
         </div>
 
-        {saveError && <p role="alert" className="mx-6 mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700"><AlertCircle size={16} className="mt-0.5 shrink-0" /> {saveError}</p>}
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-6 py-4 sm:flex-row sm:justify-end">
+        {saveError && <p role="alert" className="mx-4 mt-3 flex shrink-0 sm:mx-6 items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700"><AlertCircle size={16} className="mt-0.5 shrink-0" /> {saveError}</p>}
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-6 sm:py-4">
           <button type="button" disabled={saving} onClick={onCancel} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">Don't update my profile</button>
           <button type="button" disabled={saving || !fields.name.trim()} onClick={confirm} className="rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? 'Saving...' : 'Looks good, save to profile'}</button>
         </div>

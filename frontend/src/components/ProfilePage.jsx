@@ -855,7 +855,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount, onPh
               <div className="flex items-center gap-2">
                 <AlertCircle size={18} className="text-amber-700 shrink-0" />
                 <span>
-                  <strong>Latest refresh failed</strong>: {githubEvidence.refresh_failure_reason || 'GitHub API unavailable/rate-limited'}. Showing last successfully verified snapshot from {githubEvidence.last_verified_at ? new Date(githubEvidence.last_verified_at).toLocaleDateString() : 'earlier'}.
+                  <strong>Couldn't refresh GitHub</strong>: {/token|rate limit/i.test(githubEvidence.refresh_failure_reason || '') ? 'GitHub is busy right now. Please try again in about an hour' : (githubEvidence.refresh_failure_reason || 'GitHub is unavailable right now').replace(/\.+$/, '')}. Showing your last verified result from {githubEvidence.last_verified_at ? new Date(githubEvidence.last_verified_at).toLocaleDateString() : 'earlier'}.
                 </span>
               </div>
             </div>
@@ -869,7 +869,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount, onPh
 
           {githubEvidence?.verification_status === 'verified' && (
             <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <EvidenceMetric label="Status" value="Verified" icon={<ShieldCheck size={16} className="text-green-600" />} />
                 <EvidenceMetric label="Repositories" value={githubEvidence.analysis?.repository_count ?? githubEvidence.repositories?.length ?? 0} />
                 <EvidenceMetric label="Tested Repos" value={githubEvidence.analysis?.tested_repository_count ?? 0} />
@@ -899,7 +899,7 @@ export default function ProfilePage({ user, token, onSave, onDeleteAccount, onPh
               {/* Detected Skills with clickable drill-down */}
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  Verified Technical Skills (Click for Evidence Drill-Down)
+                  Verified skills · tap a skill for evidence
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {(showAllGithubSkills ? verifiedGithubSkills : verifiedGithubSkills.slice(0, SKILL_PREVIEW)).map((item, i) => (
