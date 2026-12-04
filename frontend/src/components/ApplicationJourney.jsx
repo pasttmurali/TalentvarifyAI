@@ -250,7 +250,7 @@ function printOffer(offer, candidateName) {
     <table><tr><td>Monthly salary</td><td>${esc(offer.currency)} ${esc(offer.salary)}</td></tr><tr><td>Start date</td><td>${esc(offer.start_date)}</td></tr>
     ${offer.expires_on ? `<tr><td>Please respond by</td><td>${esc(offer.expires_on)}</td></tr>` : ''}<tr><td>Status</td><td>${esc(offer.status)}</td></tr></table>
     ${offer.notes ? `<p>${esc(offer.notes).replace(/\n/g, '<br>')}</p>` : ''}
-    <p>We look forward to welcoming you to the team.</p><p class="muted">Issued via TalentVerifyAI</p>
+    <p>We look forward to welcoming you to the team.</p><p class="muted">Issued via Talquev</p>
     <script>window.onload=()=>window.print()</script></body></html>`);
   win.document.close();
 }
@@ -365,7 +365,7 @@ export default function ApplicationJourney({ applicationId, candidateName }) {
         <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
           <p className="flex items-center gap-2 font-bold text-slate-900"><Lightbulb size={17} className="text-amber-500" /> How to prepare for "{journey.current_stage}"</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-600">{tips.map((tip) => <li key={tip}>{tip}</li>)}</ul>
-          <p className="mt-2 text-xs text-slate-400">Tip: open TalentBot (bottom-right) and ask for a mock interview for this role.</p>
+          <p className="mt-2 text-xs text-slate-400">Tip: open Talquev AI (bottom-right) and ask for a mock interview for this role.</p>
         </div>
       )}
 

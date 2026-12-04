@@ -2,7 +2,7 @@
 
 Answers: "Is our hiring process treating comparable groups of candidates consistently?"
 
-TalentVerifyAI deliberately does NOT collect protected characteristics (gender, age, religion,
+Talquev deliberately does NOT collect protected characteristics (gender, age, religion,
 ethnicity, disability, marital status). The report therefore cannot measure discrimination on
 those directly. It checks the groups it can see, which are also common *proxies* for bias:
 location, education level and evidence access (verified GitHub, detailed work history).

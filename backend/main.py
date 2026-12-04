@@ -111,7 +111,7 @@ candidate_service = CandidateService(candidate_repo, analysis_repo, github_repo)
 # ==============================================================================
 # In production the interactive API docs are switched off (set ENVIRONMENT=production).
 IS_PRODUCTION = os.getenv("ENVIRONMENT", "").strip().lower() == "production"
-app = FastAPI(title="TalentVerifyAI API", version="1.0.0",
+app = FastAPI(title="Talquev API", version="1.0.0",
               docs_url=None if IS_PRODUCTION else "/docs", redoc_url=None if IS_PRODUCTION else "/redoc",
               openapi_url=None if IS_PRODUCTION else "/openapi.json")
 # Users see clear messages; technical details only go to the server log (see error_handling.py)
@@ -191,13 +191,13 @@ app.add_middleware(security_layer.SecurityMiddleware)
 # significantly speeding up network response times on the frontend!
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
-DEMO_RECRUITER = {"id": "demo-recruiter-1", "role": "recruiter", "name": "Demo Recruiter", "email": "recruiter@gmail.com", "company": "TalentVerify Technologies", "location": "Colombo, Sri Lanka", "bio": "Hiring talented people for growing technology teams."}
+DEMO_RECRUITER = {"id": "demo-recruiter-1", "role": "recruiter", "name": "Demo Recruiter", "email": "recruiter@gmail.com", "company": "Talquev Technologies", "location": "Colombo, Sri Lanka", "bio": "Hiring talented people for growing technology teams."}
 DEMO_CANDIDATE = {"id": "demo-candidate-1", "role": "candidate", "name": "Demo Candidate", "email": "candidate@gmail.com", "headline": "Software Developer", "location": "Colombo, Sri Lanka", "experience": 2, "skills": "React, JavaScript, Python, SQL, Communication, Problem Solving", "technicalSkills": "React, JavaScript, Python, SQL", "softSkills": "Communication, Problem Solving, Teamwork", "bio": "Software developer interested in building reliable web applications."}
 INITIAL_JOBS = [
-    {"id": "tv-job-fullstack", "recruiterId": DEMO_RECRUITER["id"], "title": "Full Stack Developer", "company": "TalentVerify Technologies", "location": "Colombo", "type": "Full-time", "experience": 3, "skills": "React, TypeScript, Node.js, PostgreSQL, REST API, Docker", "description": "Build secure customer-facing products across modern frontend and backend services.", "createdAt": "2026-09-02"},
-    {"id": "tv-job-ai-engineer", "recruiterId": DEMO_RECRUITER["id"], "title": "AI / ML Engineer", "company": "TalentVerify Technologies", "location": "Remote", "type": "Full-time", "experience": 2, "skills": "Python, Machine Learning, TensorFlow, NLP, FastAPI, SQL", "description": "Develop, evaluate, and deploy intelligent matching and document-analysis models.", "createdAt": "2026-09-02"},
-    {"id": "tv-job-qa", "recruiterId": DEMO_RECRUITER["id"], "title": "QA Automation Engineer", "company": "TalentVerify Technologies", "location": "Kandy", "type": "Full-time", "experience": 2, "skills": "Selenium, Playwright, JavaScript, API Testing, SQL, CI/CD", "description": "Own automated test coverage for web applications, APIs, and release pipelines.", "createdAt": "2026-09-02"},
-    {"id": "tv-job-devops", "recruiterId": DEMO_RECRUITER["id"], "title": "DevOps Engineer", "company": "TalentVerify Technologies", "location": "Colombo", "type": "Full-time", "experience": 3, "skills": "AWS, Docker, Kubernetes, Terraform, Linux, CI/CD", "description": "Operate cloud infrastructure and improve deployment reliability, security, and observability.", "createdAt": "2026-09-02"},
+    {"id": "tv-job-fullstack", "recruiterId": DEMO_RECRUITER["id"], "title": "Full Stack Developer", "company": "Talquev Technologies", "location": "Colombo", "type": "Full-time", "experience": 3, "skills": "React, TypeScript, Node.js, PostgreSQL, REST API, Docker", "description": "Build secure customer-facing products across modern frontend and backend services.", "createdAt": "2026-09-02"},
+    {"id": "tv-job-ai-engineer", "recruiterId": DEMO_RECRUITER["id"], "title": "AI / ML Engineer", "company": "Talquev Technologies", "location": "Remote", "type": "Full-time", "experience": 2, "skills": "Python, Machine Learning, TensorFlow, NLP, FastAPI, SQL", "description": "Develop, evaluate, and deploy intelligent matching and document-analysis models.", "createdAt": "2026-09-02"},
+    {"id": "tv-job-qa", "recruiterId": DEMO_RECRUITER["id"], "title": "QA Automation Engineer", "company": "Talquev Technologies", "location": "Kandy", "type": "Full-time", "experience": 2, "skills": "Selenium, Playwright, JavaScript, API Testing, SQL, CI/CD", "description": "Own automated test coverage for web applications, APIs, and release pipelines.", "createdAt": "2026-09-02"},
+    {"id": "tv-job-devops", "recruiterId": DEMO_RECRUITER["id"], "title": "DevOps Engineer", "company": "Talquev Technologies", "location": "Colombo", "type": "Full-time", "experience": 3, "skills": "AWS, Docker, Kubernetes, Terraform, Linux, CI/CD", "description": "Operate cloud infrastructure and improve deployment reliability, security, and observability.", "createdAt": "2026-09-02"},
 ]
 
 
@@ -639,8 +639,8 @@ def deliver_otp(email: str, code: str):
         if os.getenv("AUTH_DEV_OTP", "false").lower() == "true":
             return False
         raise HTTPException(status_code=503, detail="Email delivery is not configured.")
-    sent = mailer.send_email(email, "Your TalentVerifyAI sign-in code",
-        f"Your TalentVerifyAI verification code is {code}. It expires in 10 minutes.\n\n"
+    sent = mailer.send_email(email, "Your Talquev sign-in code",
+        f"Your Talquev verification code is {code}. It expires in 10 minutes.\n\n"
         "If you did not request this code, you can ignore this email.")
     if not sent:
         raise HTTPException(status_code=503, detail="We could not send the verification email. Please try again.")
@@ -1190,7 +1190,7 @@ class ChatRequest(BaseModel):
 
 @app.post("/api/chat")
 def chat_with_assistant(payload: ChatRequest, request: Request):
-    """TalentBot: website help + career guidance. Works for visitors and signed-in users."""
+    """Talquev AI: website help + career guidance. Works for visitors and signed-in users."""
     import chat_assistant
     # Light per-IP rate limit: 20 messages per minute
     ensure_database()

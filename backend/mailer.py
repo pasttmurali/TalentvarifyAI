@@ -7,7 +7,7 @@ for the full timeout (~15 s) and then fails. Brevo's HTTPS API works everywhere 
 Settings:
   BREVO_API_KEY   - from Brevo → SMTP & API → API Keys (enables the HTTPS path)
   MAIL_FROM       - sender email verified in Brevo (falls back to SMTP_FROM / SMTP_USERNAME)
-  MAIL_FROM_NAME  - sender name (default "TalentVerifyAI")
+  MAIL_FROM_NAME  - sender name (default "Talquev")
   SMTP_*          - used when BREVO_API_KEY is not set (local development)
 
 send_email()            -> sends now, returns True/False (used for sign-in codes)
@@ -30,7 +30,7 @@ def _sender():
     raw = (os.getenv("MAIL_FROM") or os.getenv("SMTP_FROM") or os.getenv("SMTP_USERNAME") or "").strip()
     match = re.search(r"<([^>]+)>", raw)
     email = (match.group(1) if match else raw).strip()
-    name = os.getenv("MAIL_FROM_NAME", "").strip() or (raw.split("<")[0].strip() if match else "") or "TalentVerifyAI"
+    name = os.getenv("MAIL_FROM_NAME", "").strip() or (raw.split("<")[0].strip() if match else "") or "Talquev"
     return name, email
 
 

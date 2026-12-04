@@ -10,7 +10,7 @@ function readPosition() {
 }
 
 const STARTERS = {
-  visitor: ['How does TalentVerifyAI work?', 'How do I create an account?', 'Which jobs are open now?', 'Give me CV writing tips'],
+  visitor: ['How does Talquev work?', 'How do I create an account?', 'Which jobs are open now?', 'Give me CV writing tips'],
   candidate: ['Start a mock interview for my target role', 'How do I improve my match score?', 'Which jobs suit my skills?', 'Make me a learning roadmap'],
   recruiter: ['How do I set up a hiring pipeline?', 'How are applicants ranked?', 'Write a job description', 'Good interview questions?'],
 };
@@ -62,7 +62,7 @@ function RichText({ text }) {
 }
 
 /**
- * TalentBot — floating AI help & career-guidance assistant.
+ * Talquev AI — floating AI help & career-guidance assistant.
  * @param {string} token - session token (optional; enables personalised answers)
  * @param {object} user  - current user (optional)
  */
@@ -188,13 +188,13 @@ export default function ChatAssistant({ token = '', user = null }) {
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        aria-label={open ? 'Close TalentBot' : 'Open TalentBot assistant'}
+        aria-label={open ? 'Close Talquev AI' : 'Open Talquev AI assistant'}
         aria-expanded={open}
         className="group fixed bottom-[18px] right-[18px] z-50 flex h-[52px] items-center gap-2 rounded-full bg-gradient-to-br from-blue-500 to-blue-800 pl-3.5 pr-3.5 text-white shadow-[0_14px_30px_-10px_rgb(10_46_68/0.8)] hover:pr-5 sm:pr-5"
       >
         {!open && <span className="absolute inset-0 -z-10 animate-ping rounded-full bg-blue-400 opacity-20" />}
         {open ? <X size={24} /> : <MessageCircle size={24} />}
-        <span className="hidden text-sm font-bold sm:inline">{open ? 'Close' : 'Ask TalentBot'}</span>
+        <span className="hidden text-sm font-bold sm:inline">{open ? 'Close' : 'Ask Talquev AI'}</span>
         {unread && !open && <span className="absolute -right-0.5 -top-0.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-red-500" />}
       </button>
 
@@ -203,7 +203,7 @@ export default function ChatAssistant({ token = '', user = null }) {
         <section
           ref={panelRef}
           style={position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined}
-          aria-label="TalentBot chat"
+          aria-label="Talquev AI chat"
           className="fixed bottom-[82px] right-3 z-50 flex h-[min(620px,calc(100dvh-100px))] w-[calc(100vw-24px)] max-w-[400px] flex-col overflow-hidden rounded-3xl border border-blue-100 bg-white shadow-[0_30px_70px_-25px_rgb(10_46_68/0.6)] animate-fade-up sm:right-[18px]"
         >
           {/* Header */}
@@ -224,7 +224,7 @@ export default function ChatAssistant({ token = '', user = null }) {
                 <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-blue-800 bg-emerald-400" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="font-extrabold leading-tight">TalentBot</p>
+                <p className="font-extrabold leading-tight">Talquev AI</p>
                 <p className="truncate text-xs text-blue-100">Website help & career guidance · AI</p>
               </div>
               {messages.length > 0 && (
@@ -243,7 +243,7 @@ export default function ChatAssistant({ token = '', user = null }) {
             {!messages.length && (
               <div className="rounded-2xl border border-blue-100 bg-white p-4 text-slate-700 shadow-soft">
                 <p className="flex items-center gap-2 font-extrabold text-slate-900"><Sparkles size={16} className="text-blue-500" /> Hi{firstName ? ` ${firstName}` : ''}! 👋</p>
-                <p className="mt-1.5">I&apos;m TalentBot. I can help you use TalentVerifyAI step by step and guide your career — CV tips, skill roadmaps, interviews and job suggestions. Ask in English, Tamil or Sinhala.</p>
+                <p className="mt-1.5">I&apos;m Talquev AI. I can help you use Talquev step by step and guide your career — CV tips, skill roadmaps, interviews and job suggestions. Ask in English, Tamil or Sinhala.</p>
               </div>
             )}
 

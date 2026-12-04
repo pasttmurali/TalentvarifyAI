@@ -1,1 +1,1 @@
-"""Backend MongoDB Repository Layer for TalentVerifyAI."""
+"""Backend MongoDB Repository Layer for Talquev."""

@@ -19,11 +19,11 @@ MONGODB_DB = os.getenv("MONGODB_DB", "talentverify")
 
 # STEP 3: Initialize the PyMongo client connection pool
 # - serverSelectionTimeoutMS=5000: If MongoDB isn't running, fail in 5 seconds instead of hanging
-# - appname="TalentVerifyAI": Identifies this application in MongoDB server logs
+# - appname="Talquev": Identifies this application in MongoDB server logs
 # - tz_aware=True: Ensures all stored dates preserve UTC timezone accuracy
 mongo_options = {
     "serverSelectionTimeoutMS": 15000,   # 15 s: tolerates Atlas primary elections and slow first TLS connects
-    "appname": "TalentVerifyAI",
+    "appname": "Talquev",
     "tz_aware": True,
 }
 

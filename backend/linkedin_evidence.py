@@ -63,7 +63,7 @@ def authorization_url(state):
 
 
 def _request(url, *, data=None, access_token=None, version=None):
-    headers = {"Accept": "application/json", "User-Agent": "TalentVerify/2.0"}
+    headers = {"Accept": "application/json", "User-Agent": "Talquev/2.0"}
     if access_token:
         headers["Authorization"] = f"Bearer {access_token}"
     if version:

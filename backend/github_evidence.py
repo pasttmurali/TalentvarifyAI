@@ -56,7 +56,7 @@ def github_username(value: str) -> str:
 
 def _request(path: str, allow_missing=False):
     global _USE_WINDOWS_TLS_FALLBACK
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "TalentVerifyAI/2.0"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Talquev/2.0"}
     # GH_TOKEN is also supported by GitHub CLI and many deployment platforms.
     token = (os.getenv("GITHUB_TOKEN", "") or os.getenv("GH_TOKEN", "")).strip()
     if token:

@@ -1,1 +1,1 @@
-"""Backend Services Layer for TalentVerifyAI."""
+"""Backend Services Layer for Talquev."""

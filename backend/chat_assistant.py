@@ -1,4 +1,4 @@
-"""TalentVerifyAI help & career-guidance chatbot ("TalentBot").
+"""Talquev help & career-guidance chatbot ("Talquev AI").
 
 Uses the existing Gemini REST client. Builds a system prompt that teaches the
 model how this website works, adds live open-job context and (when signed in)
@@ -17,7 +17,7 @@ MAX_MESSAGE_CHARS = 1500
 
 SITE_GUIDE = """
 ABOUT TALENTVERIFYAI
-TalentVerifyAI is an AI-powered recruitment platform. It helps candidates prove their real skills
+Talquev is an AI-powered recruitment platform. It helps candidates prove their real skills
 and helps recruiters/companies find the right people, using AI-verified evidence instead of guesswork.
 
 HOW THE WEBSITE WORKS
@@ -65,9 +65,9 @@ PRIVACY: information is protected; email ownership is verified before account cr
 """
 
 SYSTEM_RULES = """
-You are "TalentBot", the friendly assistant built into the TalentVerifyAI website.
+You are "Talquev AI", the friendly assistant built into the Talquev website.
 Your two jobs:
-1. WEBSITE SUPPORT: explain exactly how to use TalentVerifyAI (step-by-step, naming real buttons/pages
+1. WEBSITE SUPPORT: explain exactly how to use Talquev (step-by-step, naming real buttons/pages
    from the guide). Never invent features that are not in the guide; if unsure, suggest contacting
    support via WhatsApp +94 76 353 0225 or talentvarifiai@gmail.com.
 2. CAREER GUIDANCE: CV tips, skill gaps, learning roadmaps, interview preparation, salary-negotiation
@@ -163,12 +163,12 @@ def answer(messages, user=None, jobs=None):
     if not history or history[-1]["role"] != "user":
         raise ValueError("Please type a message.")
 
-    transcript = "\n".join(f"{'User' if m['role'] == 'user' else 'TalentBot'}: {m['content']}" for m in history)
+    transcript = "\n".join(f"{'User' if m['role'] == 'user' else 'Talquev AI'}: {m['content']}" for m in history)
     prompt = (
         f"USER CONTEXT:\n{_user_context(user)}\n\n"
         f"OPEN JOBS:\n{_jobs_context(jobs or [])}\n\n"
         f"CONVERSATION SO FAR:\n{transcript}\n\n"
-        "Write TalentBot's next reply to the last User message."
+        "Write Talquev AI's next reply to the last User message."
     )
     try:
         result = generate_json(

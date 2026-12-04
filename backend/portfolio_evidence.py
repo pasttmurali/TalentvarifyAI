@@ -45,7 +45,7 @@ def verify_portfolio(url, claimed_skills):
     parsed = urlparse(str(url or "").strip())
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or not _public_host(parsed.hostname):
         raise PortfolioVerificationError("Enter a publicly reachable HTTP or HTTPS portfolio URL.")
-    request = Request(url, headers={"User-Agent": "TalentVerify/2.0", "Accept": "text/html,application/xhtml+xml"})
+    request = Request(url, headers={"User-Agent": "Talquev/2.0", "Accept": "text/html,application/xhtml+xml"})
     try:
         with urlopen(request, timeout=8) as response:
             final_url = response.geturl(); final = urlparse(final_url)

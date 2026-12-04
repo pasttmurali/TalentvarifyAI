@@ -57,7 +57,7 @@ export function AboutSection({ onCreateAccount }) {
             Connecting the right <span className="bg-gradient-to-r from-blue-500 to-indigo-500 bg-clip-text text-transparent">talent</span> with the right <span className="bg-gradient-to-r from-indigo-500 to-blue-700 bg-clip-text text-transparent">company</span>
           </h2>
           <p className="mt-5 text-lg leading-8 text-slate-600">
-            TalentVerifyAI helps candidates prove what they can really do, and helps recruiters find the people their company truly needs — using AI-verified skills instead of guesswork.
+            Talquev helps candidates prove what they can really do, and helps recruiters find the people their company truly needs — using AI-verified skills instead of guesswork.
           </p>
         </div>
 
@@ -95,7 +95,7 @@ export function AboutSection({ onCreateAccount }) {
         </div>
 
         <div className="mt-12 flex justify-center">
-          <button onClick={onCreateAccount} className="rounded-full bg-blue-600 px-7 py-3.5 font-bold text-white">Join TalentVerifyAI today</button>
+          <button onClick={onCreateAccount} className="rounded-full bg-blue-600 px-7 py-3.5 font-bold text-white">Join Talquev today</button>
         </div>
       </div>
     </section>
@@ -118,7 +118,7 @@ export function FeedbackSection() {
   const [savedOnce, setSavedOnce] = useState(false);
 
   const buildText = () => [
-    'TalentVerifyAI Feedback',
+    'Talquev Feedback',
     `Name: ${name.trim() || 'Anonymous'}`,
     `I am a: ${role}`,
     `Rating: ${rating}/5`,
@@ -159,7 +159,7 @@ export function FeedbackSection() {
     const problem = validate();
     if (problem) return setError(problem);
     setError('');
-    const url = channel === 'whatsapp' ? whatsappLink(buildText()) : mailLink('TalentVerifyAI Feedback', buildText());
+    const url = channel === 'whatsapp' ? whatsappLink(buildText()) : mailLink('Talquev Feedback', buildText());
     window.open(url, channel === 'whatsapp' ? '_blank' : '_self', 'noopener');
   };
 
@@ -252,7 +252,7 @@ export function ContactSection() {
   const cards = [
     {
       key: 'whatsapp', icon: MessageCircle, title: 'WhatsApp', value: CONTACT.phoneDisplay, note: 'Chat with us instantly',
-      href: whatsappLink('Hi TalentVerifyAI, I would like to know more.'), action: 'Chat on WhatsApp', accent: 'from-emerald-400 to-emerald-600',
+      href: whatsappLink('Hi Talquev, I would like to know more.'), action: 'Chat on WhatsApp', accent: 'from-emerald-400 to-emerald-600',
     },
     {
       key: 'phone', icon: Phone, title: 'Call us', value: CONTACT.phoneDisplay, note: 'Mon – Fri, 9:00 AM – 6:00 PM',
@@ -260,7 +260,7 @@ export function ContactSection() {
     },
     {
       key: 'email', icon: Mail, title: 'Email', value: CONTACT.email, note: 'We reply within 24 hours',
-      href: mailLink('Enquiry from TalentVerifyAI website'), action: 'Send an email', accent: 'from-indigo-400 to-blue-800',
+      href: mailLink('Enquiry from Talquev website'), action: 'Send an email', accent: 'from-indigo-400 to-blue-800',
     },
   ];
 
@@ -306,7 +306,7 @@ export function ContactSection() {
 export function WhatsAppFab() {
   return (
     <a
-      href={whatsappLink('Hi TalentVerifyAI!')}
+      href={whatsappLink('Hi Talquev!')}
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with us on WhatsApp"

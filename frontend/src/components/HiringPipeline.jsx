@@ -29,7 +29,7 @@ const inputClass = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 p
 function jitsiLink(card) {
   const random = (window.crypto?.randomUUID?.() || `${Date.now()}${Math.random()}`).replace(/[^a-z0-9]/gi, '').slice(0, 12);
   const name = String(card?.name || 'candidate').replace(/[^a-z0-9]/gi, '').slice(0, 16) || 'candidate';
-  return `https://meet.jit.si/TalentVerify-${name}-${random}`;
+  return `https://meet.jit.si/Talquev-${name}-${random}`;
 }
 
 export function ScheduleForm({ card, stages, token, onDone }) {

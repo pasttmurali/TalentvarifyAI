@@ -32,7 +32,7 @@ def extract_github_urls(text):
     return _strings([url.rstrip("/.,;)") for url in urls])
 
 def _github_request(url):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "TalentVerify/2.0"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Talquev/2.0"}
     token = os.getenv("GITHUB_TOKEN", "").strip()
     if token: headers["Authorization"] = f"Bearer {token}"
     with urlopen(Request(url, headers=headers), timeout=10) as response:

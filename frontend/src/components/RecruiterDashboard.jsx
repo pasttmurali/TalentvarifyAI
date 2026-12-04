@@ -52,7 +52,7 @@ import MoreList from './MoreList';
 // -----------------------------------------------------------------------------------------
 // STEP 1: SCORING WEIGHTS CONFIGURATION (9 EVALUATION DIMENSIONS)
 // WHY THIS STEP:
-// - TalentVerifyAI evaluates candidates across 9 balanced dimensions.
+// - Talquev evaluates candidates across 9 balanced dimensions.
 // - Recruiters can tune these percentage weights per job (e.g. emphasize GitHub evidence
 //   for senior engineering roles, or communication for managerial roles).
 // - Total must sum to 100% for mathematical consistency.

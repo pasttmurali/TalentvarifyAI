@@ -125,7 +125,7 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
             ? 'border-blue-100 bg-white/85 shadow-[0_12px_40px_-18px_rgb(20_92_130/0.45)] backdrop-blur-xl'
             : 'border-white/70 bg-white/50 backdrop-blur-md'
         }`}>
-          <a href="#top" className="shrink-0 rounded-full" aria-label="TalentVerifyAI home">
+          <a href="#top" className="shrink-0 rounded-full" aria-label="Talquev home">
             <div className="origin-left scale-90"><BrandLogo textFromSm /></div>
           </a>
 
@@ -393,7 +393,7 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
             </ul>
           </div>
         </div>
-        <div className="border-t border-white/10 py-5 text-center text-xs">© {new Date().getFullYear()} TalentVerifyAI. All rights reserved.</div>
+        <div className="border-t border-white/10 py-5 text-center text-xs">© {new Date().getFullYear()} Talquev. All rights reserved.</div>
       </footer>
       <WhatsAppFab />
 

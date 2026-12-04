@@ -202,7 +202,7 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
       <div className="relative mx-auto flex w-full max-w-[444px] animate-fade-up flex-col items-center overflow-hidden rounded-[28px] border border-white/60 bg-white/95 px-6 py-9 shadow-[0_40px_80px_-30px_rgb(20_92_130/0.45)] backdrop-blur-xl sm:mt-4 sm:px-9">
         <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 bg-[length:200%_100%] animate-gradient-pan" />
         <BrandLogo compact />
-        <h1 className="mb-7 mt-5 text-center text-2xl font-extrabold tracking-tight text-slate-900">{mode === 'login' ? 'Sign in to TalentVerifyAI' : mode === 'reset' ? 'Reset your password' : 'Create your TalentVerifyAI account'}</h1>
+        <h1 className="mb-7 mt-5 text-center text-2xl font-extrabold tracking-tight text-slate-900">{mode === 'login' ? 'Sign in to Talquev' : mode === 'reset' ? 'Reset your password' : 'Create your Talquev account'}</h1>
 
         {(mode === 'register' || googleRoleGate) && <div className="mb-4 w-full">
           {googleRoleGate && mode === 'login' && <p className="mb-2 text-center text-sm font-semibold text-slate-700">Continue with Google as</p>}
@@ -263,7 +263,7 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
           </button>
         )}
         <div className="mt-6 flex w-full items-center justify-center gap-1.5 text-sm text-slate-600">
-          <span>{mode === 'reset' ? 'Remembered your password?' : mode === 'login' ? 'New to TalentVerifyAI?' : 'Already have an account?'}</span>
+          <span>{mode === 'reset' ? 'Remembered your password?' : mode === 'login' ? 'New to Talquev?' : 'Already have an account?'}</span>
           <button
             type="button"
             onClick={mode === 'reset' ? () => { setMode('login'); setMethod('password'); setOtpSent(false); setError(''); setNotice(''); } : changeMode}

@@ -171,7 +171,7 @@ def current_stage(application, job):
 # ------------------------------------------------------------------------------------------
 def send_email(to, subject, body):
     """Best effort, never raises. Delivered over HTTPS (Brevo) or SMTP by mailer.py."""
-    return mailer.send_email(to, subject, body + "\n\n— TalentVerifyAI")
+    return mailer.send_email(to, subject, body + "\n\n— Talquev")
 
 
 def notify(user_id, title, body, application_id=None, email=True):
@@ -181,7 +181,7 @@ def notify(user_id, title, body, application_id=None, email=True):
     if email:
         user = db.users.find_one({"id": user_id}, {"email": 1}) or {}
         # Sent on a background thread: the recruiter/candidate never waits for email delivery
-        mailer.send_email_background(user.get("email"), f"TalentVerifyAI: {title}", body + "\n\n— TalentVerifyAI")
+        mailer.send_email_background(user.get("email"), f"Talquev: {title}", body + "\n\n— Talquev")
     return item
 
 
@@ -214,9 +214,9 @@ def move_to_stage(application, job, stage, actor_id, note="", notify_candidate=T
     if notify_candidate:
         title = f"{job.get('title', 'Your application')}: {stage}"
         if stage == REJECTED:
-            body = f"Your application for {job.get('title')} at {job.get('company')} was not selected this time. Open TalentVerifyAI to see personalised feedback."
+            body = f"Your application for {job.get('title')} at {job.get('company')} was not selected this time. Open Talquev to see personalised feedback."
         elif stage_kind(stage) == "assessment":
-            body = f"Good news! You moved to the online assessment for {job.get('title')}. Open TalentVerifyAI to start the test."
+            body = f"Good news! You moved to the online assessment for {job.get('title')}. Open Talquev to start the test."
         elif stage_kind(stage) == "interview":
             body = f"Good news! You moved to the {stage} stage for {job.get('title')}. Watch for your interview schedule."
         elif stage_kind(stage) == "offer":
@@ -561,7 +561,7 @@ def build_pipeline_router(require_session, generate_json=None):
         if offer_stage and current_stage(application, job) != offer_stage:
             move_to_stage(db.applications.find_one({"id": application_id}), job, offer_stage, user["id"], "Offer sent", notify_candidate=False)
         notify(application["userId"], f"Job offer: {position}",
-               f"Congratulations! {job.get('company')} has sent you an offer for {position}. Open TalentVerifyAI to review and accept it.", application_id)
+               f"Congratulations! {job.get('company')} has sent you an offer for {position}. Open Talquev to review and accept it.", application_id)
         audit(db, "offer_sent", user["id"], "application", application_id, {"offer_id": offer["id"]})
         return offer
 

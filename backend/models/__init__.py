@@ -1,1 +1,1 @@
-"""Backend Pydantic Data Models for TalentVerifyAI."""
+"""Backend Pydantic Data Models for Talquev."""
