@@ -340,18 +340,40 @@ def ensure_database():
         raise HTTPException(status_code=503, detail="MongoDB is unavailable. Start MongoDB or check MONGODB_URI.") from exc
 
 
-def next_application_ref() -> str:
-    """Readable, sequential application number: C00001, C00002, ..."""
-    counter = db.counters.find_one_and_update({"_id": "application_ref"}, {"$inc": {"seq": 1}},
+def _next(counter_id: str) -> int:
+    counter = db.counters.find_one_and_update({"_id": counter_id}, {"$inc": {"seq": 1}},
                                               upsert=True, return_document=ReturnDocument.AFTER)
-    return f"C{counter['seq']:05d}"
+    return counter["seq"]
+
+
+def job_code(job: dict) -> str:
+    """Every job gets a sequential code (J001, J002, ...), assigned once."""
+    if job.get("code"):
+        return job["code"]
+    code = f"J{_next('job_code'):03d}"
+    db.jobs.update_one({"id": job["id"], "code": {"$exists": False}}, {"$set": {"code": code}})
+    return (db.jobs.find_one({"id": job["id"]}, {"code": 1}) or {}).get("code") or code
+
+
+def next_application_ref(job: dict) -> str:
+    """Unique application number, counted per job in order: J001-C0001, J001-C0002, J002-C0001, ..."""
+    return f"{job_code(job)}-C{_next('application_ref:' + job['id']):04d}"
+
+
+APPLICATION_REF = re.compile(r"^J\d{3,}-C\d{4,}$")
 
 
 def backfill_application_refs():
-    """Give older applications (created before numbering existed) a number, oldest first."""
+    """Give jobs a code and number older applications per job, oldest first (runs at startup)."""
     try:
-        for item in db.applications.find({"ref": {"$exists": False}}, {"id": 1}).sort("appliedAt", 1):
-            db.applications.update_one({"id": item["id"], "ref": {"$exists": False}}, {"$set": {"ref": next_application_ref()}})
+        for job in db.jobs.find({"code": {"$exists": False}}, {"id": 1, "code": 1}).sort("createdAt", 1):
+            job_code(job)
+        for item in db.applications.find({}, {"id": 1, "ref": 1, "jobId": 1}).sort("appliedAt", 1):
+            if APPLICATION_REF.match(str(item.get("ref") or "")):
+                continue
+            job = db.jobs.find_one({"id": item.get("jobId")}, {"id": 1, "code": 1})
+            if job:
+                db.applications.update_one({"id": item["id"]}, {"$set": {"ref": next_application_ref(job)}})
     except Exception as exc:  # never block startup on this
         print(f"Application number backfill skipped: {exc}")
 
@@ -1329,6 +1351,7 @@ def create_job(payload: DocumentPayload, token: str):
            "recommendation_bands": bands, "scoring_weights": weights, "requirements_version": 1,
            "weight_configuration_version": 1, "id": str(uuid.uuid4()), "recruiterId": user["id"],
            "createdAt": datetime.now(timezone.utc).date().isoformat()}
+    job["code"] = f"J{_next('job_code'):03d}"
     db.jobs.insert_one(job)
     db.job_requirements.update_one({"job_id": job["id"]}, {"$set": {"job_id": job["id"], **requirements, "updated_at": utcnow()}}, upsert=True)
     audit(db, "job_created", user["id"], "job", job["id"], {"scoring_weights": weights})
@@ -1521,7 +1544,7 @@ async def create_application(payload: DocumentPayload, token: str):
         "linkedinUrl": safe_linkedin_url(user.get("linkedinUrl") or (cand_profile.get("social_links") or {}).get("linkedin_url")),
         "profilePhotoUrl": user.get("profilePhotoUrl") if user.get("photoVisibleToRecruiters") is True else None,
         "photoVisibleToRecruiters": user.get("photoVisibleToRecruiters") is True}
-    application["ref"] = next_application_ref()
+    application["ref"] = next_application_ref(job)
     db.applications.insert_one(application)
 
     # Store immutable analysis_run audit record

@@ -5,10 +5,12 @@ import { apiRequest, friendlyError } from '../services/api';
 
 const emailPattern = /^\S+@\S+\.\S+$/;
 
-export default function LoginPage({ onLogin, onAuthenticated, initialError = '', initialMode = 'login', onBack }) {
+export default function LoginPage({ onLogin, onAuthenticated, initialError = '', initialMode = 'login', onBack, candidateOnly = false }) {
+  // Arrived from a shared job link: the visitor is a candidate, so the recruiter option is hidden
+  const defaultRole = candidateOnly ? 'candidate' : '';
   const [mode, setMode] = useState(initialMode);
   const [method, setMethod] = useState(initialMode === 'register' ? 'otp' : 'password');
-  const [role, setRole] = useState('');
+  const [role, setRole] = useState(defaultRole);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -66,12 +68,12 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
             } else if (requestError.status === 409 && /already registered as/i.test(requestError.message)) {
               // Existing account, wrong role chosen: stay on sign in and explain which role to pick.
               setError(friendlyError(requestError));
-              setRole('');
+              setRole(defaultRole);
             } else if (requestError.status === 409 && mode === 'login') {
               setPendingGoogleCredential(credential);
               setMode('register');
               setMethod('otp');
-              setRole('');
+              setRole(defaultRole);
               setNotice('Google verified your email. Choose Candidate or Recruiter to finish creating your account.');
             } else {
               setError(friendlyError(requestError));
@@ -177,7 +179,7 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
   const changeMode = () => {
     const nextMode = mode === 'login' ? 'register' : 'login';
     setMode(nextMode);
-    setRole('');
+    setRole(defaultRole);
     setPendingGoogleCredential('');
     setGoogleRoleGate(false);
     setMethod(nextMode === 'register' ? 'otp' : 'password');
@@ -206,10 +208,11 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
 
         {(mode === 'register' || googleRoleGate) && <div className="mb-4 w-full">
           {googleRoleGate && mode === 'login' && <p className="mb-2 text-center text-sm font-semibold text-slate-700">Continue with Google as</p>}
+          {candidateOnly ? <p className="flex items-center justify-center gap-2 rounded-2xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-800"><User size={17}/> Candidate account: apply for jobs</p> :
           <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100/80 p-1.5">
           <button type="button" onClick={() => setRole('candidate')} className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold ${role === 'candidate' ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-glow' : 'text-slate-500 hover:bg-white hover:text-slate-800'}`}><User size={17}/> Candidate</button>
           <button type="button" onClick={() => setRole('recruiter')} className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold ${role === 'recruiter' ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-glow' : 'text-slate-500 hover:bg-white hover:text-slate-800'}`}><Briefcase size={17}/> Recruiter</button>
-          </div>
+          </div>}
         </div>}
 
         {!pendingGoogleCredential && !googleRoleGate && <form onSubmit={method === 'password' ? handlePassword : verifyOtp} autoComplete="off" className="w-full space-y-4">

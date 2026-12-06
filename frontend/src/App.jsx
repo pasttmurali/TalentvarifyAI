@@ -282,6 +282,7 @@ export default function App() {
         onAuthenticated={acceptAuthentication}
         initialError={startupError}
         initialMode={authMode}
+        candidateOnly={Boolean(share || pendingJobId)}
         onBack={() => { setAuthMode(null); setStartupError(''); }}
       />
     );

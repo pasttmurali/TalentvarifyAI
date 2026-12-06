@@ -414,7 +414,7 @@ export default function RecruiterDashboard({
             <article key={job.id} className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
               <JobImage src={job.imageUrl} title={job.title} className="mb-4 h-36 w-full rounded-lg" />
               <div className="flex items-start justify-between gap-3">
-                <h4 className="min-w-0 break-words font-bold">{job.title}</h4>
+                <div className="min-w-0">{job.code && <p className="font-mono text-[10px] font-bold tracking-wider text-slate-400">{job.code}</p>}<h4 className="break-words font-bold">{job.title}</h4></div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <span className="rounded-full bg-green-50 px-2 py-1 text-[10px] font-bold text-green-700">ACTIVE</span>
                   <button
