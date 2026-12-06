@@ -20,10 +20,24 @@ import MoreList from './MoreList';
  * @param {Function} onCreateAccount - Handler to open the Registration modal
  * @param {Function} onApply - Handler triggered when visitor clicks "Sign in to apply"
  */
-export default function LandingPage({ jobs = [], loading = false, onSignIn, onCreateAccount, onApply }) {
+export default function LandingPage({ jobs: allJobs = [], loading = false, onSignIn, onCreateAccount, onApply, sharedJobId = '', companyId = '', onClearShare }) {
+  // A company's careers link (/careers/<id>) shows only that company's jobs
+  const jobs = useMemo(() => (companyId ? allJobs.filter((job) => job.recruiterId === companyId) : allJobs), [allJobs, companyId]);
+  const companyName = companyId ? jobs[0]?.company || '' : '';
   // STEP 2: State for user search input
   const [query, setQuery] = useState('');
   const [detailsJob, setDetailsJob] = useState(null);   // job shown in the details popup
+  // A shared job link (/jobs/<id>) opens that job's details as soon as the jobs load
+  const [missingJob, setMissingJob] = useState(false);
+  useEffect(() => {
+    if (!sharedJobId || loading) return;
+    const job = allJobs.find((item) => item.id === sharedJobId);
+    if (job) { setDetailsJob(job); setMissingJob(false); } else setMissingJob(true);
+    setTimeout(() => document.getElementById('jobs')?.scrollIntoView({ behavior: 'smooth' }), 150);
+  }, [sharedJobId, loading, allJobs]);
+  useEffect(() => {
+    if (companyId && !loading) setTimeout(() => document.getElementById('jobs')?.scrollIntoView({ behavior: 'smooth' }), 150);
+  }, [companyId, loading]);
   const [applyJob, setApplyJob] = useState(null);       // job waiting for sign-in
   const startApply = (job) => { setDetailsJob(null); setApplyJob(job); onApply(job); };
   // Show jobs in pages of 12; "Show more" reveals the next 12
@@ -258,8 +272,16 @@ export default function LandingPage({ jobs = [], loading = false, onSignIn, onCr
             <p className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold uppercase tracking-widest text-blue-700">
               <Briefcase size={14}/> Open opportunities
             </p>
-            <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">Available jobs</h2>
-            <p className="mt-3 text-slate-500">Search by role, company, location, or skill.</p>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">{companyName ? `Careers at ${companyName}` : 'Available jobs'}</h2>
+            <p className="mt-3 text-slate-500">{companyId ? 'Open roles at this company. ' : ''}Search by role, company, location, or skill.</p>
+            {(companyId || sharedJobId) && onClearShare && (
+              <button type="button" onClick={onClearShare} className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:underline">
+                <ChevronLeft size={16}/> See all jobs on Talquev
+              </button>
+            )}
+            {missingJob && (
+              <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">This job is no longer open. Here are other open roles.</p>
+            )}
           </div>
           <div className="group relative w-full lg:max-w-md">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 transition group-focus-within:text-blue-600" size={20}/>

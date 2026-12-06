@@ -26,6 +26,15 @@ function storePendingJob(jobId) {
   } catch { /* storage restricted */ }
 }
 
+// Share links: /jobs/<jobId> opens one job, /careers/<recruiterId> lists one company's jobs
+function readShareLink() {
+  const match = window.location.pathname.match(/^\/(jobs|careers)\/([A-Za-z0-9-]{1,64})\/?$/);
+  return match ? { kind: match[1], id: match[2] } : null;
+}
+function clearShareLink() {
+  try { window.history.replaceState(null, '', '/'); } catch { /* old browser */ }
+}
+
 // Helper function to safely read authentication token from browser LocalStorage
 function readToken() {
   try { return window.localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
@@ -59,8 +68,17 @@ export default function App() {
   const [startupError, setStartupError] = useState(''); // Global startup error message
   const [reloadKey, setReloadKey] = useState(0);         // bump to retry loading after a temporary error
   const [authMode, setAuthMode] = useState(null); // Auth modal mode ('login' | 'register' | null)
-  const [pendingJobId, setPendingJobId] = useState(readPendingJob); // Job to open right after sign-in
+  const [share, setShare] = useState(readShareLink);    // shared job / careers link the visitor arrived on
+  const [pendingJobId, setPendingJobId] = useState(() => {
+    // A signed-in candidate opening a shared job link goes straight to that job
+    const link = readShareLink();
+    if (link?.kind === 'jobs') { storePendingJob(link.id); return link.id; }
+    return readPendingJob();
+  });
   const rememberJob = (jobId) => { storePendingJob(jobId); setPendingJobId(jobId || ''); };
+  const leaveShare = () => { clearShareLink(); setShare(null); };
+  // Once signed in, the address bar goes back to the app's home address
+  useEffect(() => { if (user && share) leaveShare(); }, [user, share]);
 
   // STEP 1: Fetch initial application data on component mount or token state change
   useEffect(() => {
@@ -272,6 +290,9 @@ export default function App() {
           onSignIn={() => setAuthMode('login')}
           onCreateAccount={() => setAuthMode('register')}
           onApply={(job) => rememberJob(job?.id)}
+          sharedJobId={share?.kind === 'jobs' ? share.id : ''}
+          companyId={share?.kind === 'careers' ? share.id : ''}
+          onClearShare={leaveShare}
         />
         <ChatAssistant />
       </>

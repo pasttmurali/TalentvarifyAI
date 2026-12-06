@@ -48,6 +48,8 @@ import {
 } from 'lucide-react';
 import { apiRequest, friendlyError } from '../services/api';
 import MoreList from './MoreList';
+import ShareDialog, { shareUrl } from './ShareDialog';
+import { Globe, Share2 } from 'lucide-react';
 
 // -----------------------------------------------------------------------------------------
 // STEP 1: SCORING WEIGHTS CONFIGURATION (9 EVALUATION DIMENSIONS)
@@ -123,6 +125,7 @@ export default function RecruiterDashboard({
   const [reEvaluating, setReEvaluating] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
   const [pipelineJobId, setPipelineJobId] = useState(null); // job whose hiring pipeline board is open
+  const [sharing, setSharing] = useState(null);            // { title, subtitle, url } for the share dialog
   const [jobToDelete, setJobToDelete] = useState(null); // job waiting for delete confirmation
   const [stepsId, setStepsId] = useState(null); // application whose selection steps are open
   const [deletingJob, setDeletingJob] = useState(false);
@@ -301,6 +304,7 @@ export default function RecruiterDashboard({
   return (
     <div className="space-y-6">
       {pipelineJobId && <HiringPipeline jobId={pipelineJobId} onClose={() => setPipelineJobId(null)} />}
+      {sharing && <ShareDialog {...sharing} onClose={() => setSharing(null)} />}
       {actionMessage && (
         <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800" role="status">
           <span>{actionMessage}</span>
@@ -355,6 +359,17 @@ export default function RecruiterDashboard({
         <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:flex-row">
         <button
           type="button"
+          onClick={() => setSharing({
+            title: `Careers at ${user?.company || jobs[0]?.company || 'our company'}`,
+            subtitle: 'One link that always lists all your open jobs. New jobs appear automatically.',
+            url: shareUrl('careers', user?.id),
+          })}
+          className="col-span-2 flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-200 bg-white px-4 py-2.5 text-sm font-bold text-emerald-700 hover:bg-emerald-50 sm:col-span-1 sm:px-5"
+        >
+          <Globe size={17} /> Careers page link
+        </button>
+        <button
+          type="button"
           onClick={() => setShowFairness(true)}
           className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-50 sm:px-5"
         >
@@ -390,6 +405,15 @@ export default function RecruiterDashboard({
                 <h4 className="font-bold">{job.title}</h4>
                 <div className="flex items-center gap-2">
                   <span className="rounded-full bg-green-50 px-2 py-1 text-[10px] font-bold text-green-700">ACTIVE</span>
+                  <button
+                    type="button"
+                    onClick={() => setSharing({ title: job.title, subtitle: `${job.company} · ${job.location}`, url: shareUrl('jobs', job.id) })}
+                    className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700"
+                    aria-label={`Share ${job.title}`}
+                    title="Share job link"
+                  >
+                    <Share2 size={15} />
+                  </button>
                   <button
                     onClick={() => openEditJob(job)}
                     className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700"

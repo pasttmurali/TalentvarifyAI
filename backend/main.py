@@ -1153,7 +1153,7 @@ def list_jobs(token: str):
 @app.get("/api/public/jobs")
 def list_public_jobs():
     ensure_database()
-    fields = {"_id": 0, "id": 1, "title": 1, "company": 1, "location": 1, "type": 1, "experience": 1, "skills": 1, "description": 1, "imageUrl": 1, "createdAt": 1}
+    fields = {"_id": 0, "id": 1, "title": 1, "company": 1, "location": 1, "type": 1, "experience": 1, "skills": 1, "description": 1, "imageUrl": 1, "createdAt": 1, "recruiterId": 1}
     return list(db.jobs.find({}, fields).sort("createdAt", -1))
 
 
