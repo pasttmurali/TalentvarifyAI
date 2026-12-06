@@ -12,7 +12,7 @@ function timeAgo(iso) {
 }
 
 /** Header bell: hiring updates (stage changes, interviews, tests, offers). Polls every 30 s and pops up new alerts. */
-export default function NotificationBell() {
+export default function NotificationBell({ onOpenApplication }) {
   const [data, setData] = useState({ items: [], unread: 0 });
   const [open, setOpen] = useState(false);
   const [toasts, setToasts] = useState([]);       // pop-up alerts for notifications that just arrived
@@ -34,6 +34,13 @@ export default function NotificationBell() {
     const timer = window.setInterval(load, 30000);  // every 30 s so interview reminders show promptly
     return () => window.clearInterval(timer);
   }, []);
+  // Clicking a notification about an application opens that application's tracking view
+  const openItem = (item) => {
+    if (!item.application_id || !onOpenApplication) return;
+    onOpenApplication(item.application_id);
+    setOpen(false);
+    dismiss(item.id);
+  };
   const dismiss = (id) => setToasts((current) => current.filter((toast) => toast.id !== id));
   const linkIn = (text) => (String(text || '').match(/https?:\/\/\S+/) || [])[0];
   useEffect(() => {
@@ -63,7 +70,7 @@ export default function NotificationBell() {
               <div key={toast.id} className={`animate-fade-up rounded-2xl border bg-white p-4 shadow-2xl ${urgent ? 'border-blue-300 ring-4 ring-blue-100' : 'border-slate-200'}`}>
                 <div className="flex items-start gap-3">
                   <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${urgent ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700'}`}>{urgent ? <Video size={17} /> : <Bell size={17} />}</span>
-                  <div className="min-w-0 flex-1 text-sm">
+                  <div className={`min-w-0 flex-1 text-sm ${toast.application_id && onOpenApplication ? 'cursor-pointer' : ''}`} onClick={() => openItem(toast)}>
                     <p className="font-bold text-slate-900">{toast.title}</p>
                     <p className="mt-0.5 text-slate-600">{toast.body}</p>
                     {link && <a href={link} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">Join meeting</a>}
@@ -91,10 +98,18 @@ export default function NotificationBell() {
           </div>
           <ul className="max-h-[min(24rem,calc(100dvh-140px))] overflow-y-auto overscroll-contain">
             {data.items.map((item) => (
-              <li key={item.id} className={`border-b border-slate-50 px-4 py-3 text-sm ${item.read ? '' : 'bg-blue-50/60'}`}>
-                <p className="font-semibold text-slate-900">{item.title}</p>
-                <p className="mt-0.5 break-words text-slate-600 [overflow-wrap:anywhere]">{item.body}</p>
-                <p className="mt-1 text-xs text-slate-400">{timeAgo(item.created_at)}</p>
+              <li key={item.id} className={`border-b border-slate-50 text-sm ${item.read ? '' : 'bg-blue-50/60'}`}>
+                {(() => {
+                  const body = <>
+                    <p className="font-semibold text-slate-900">{item.title}</p>
+                    <p className="mt-0.5 break-words text-slate-600 [overflow-wrap:anywhere]">{item.body}</p>
+                    <p className="mt-1 flex items-center justify-between text-xs text-slate-400">{timeAgo(item.created_at)}
+                      {item.application_id && onOpenApplication && <span className="font-bold text-blue-700">View progress →</span>}</p>
+                  </>;
+                  return item.application_id && onOpenApplication
+                    ? <button type="button" onClick={() => openItem(item)} className="block w-full px-4 py-3 text-left hover:bg-blue-50">{body}</button>
+                    : <div className="px-4 py-3">{body}</div>;
+                })()}
               </li>
             ))}
             {!data.items.length && <li className="px-4 py-8 text-center text-sm text-slate-400">No notifications yet.</li>}

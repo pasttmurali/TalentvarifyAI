@@ -57,7 +57,8 @@ QUESTION_BANK = [
 
 INTEGRITY_EVENTS = {"tab_hidden", "window_blur", "copy_attempt", "paste_attempt", "fullscreen_exit",
                     # camera proctoring (checked in the candidate's browser)
-                    "no_face", "multiple_faces", "looking_away", "camera_off", "devtools_attempt", "second_screen"}
+                    "no_face", "multiple_faces", "looking_away", "camera_off", "devtools_attempt", "second_screen",
+                    "phone_detected"}
 MAX_PROCTOR_SNAPSHOTS = 80          # evidence photos stored per test attempt
 PROCTOR_RETENTION_DAYS = int(os.getenv("PROCTOR_RETENTION_DAYS", "90") or 90)   # photos are deleted automatically
 
@@ -75,11 +76,13 @@ def integrity_summary(attempt):
     others = int(events.get("multiple_faces", 0))
     camera_off = int(events.get("camera_off", 0))
     tools = int(events.get("devtools_attempt", 0)) + int(events.get("second_screen", 0))
-    flagged = (left >= 3 or away_seconds >= 60 or copies >= 3 or no_face >= 3 or others >= 1 or looking_away >= 5
+    phone = int(events.get("phone_detected", 0))
+    flagged = (phone >= 1 or left >= 3 or away_seconds >= 60 or copies >= 3 or no_face >= 3 or others >= 1 or looking_away >= 5
                or camera_off >= 1 or tools >= 1 or int(events.get("fullscreen_exit", 0)) >= 3)
     return {"left_test": left, "away_seconds": away_seconds, "copy_paste_attempts": copies,
             "fullscreen_exits": int(events.get("fullscreen_exit", 0)), "no_face": no_face, "looking_away": looking_away,
-            "multiple_faces": others, "camera_off": camera_off, "devtools_or_second_screen": tools,
+            "multiple_faces": others, "camera_off": camera_off, "phone_detected": phone,
+            "questions_replaced": len(attempt.get("retired_question_ids") or []), "devtools_or_second_screen": tools,
             "camera_proctored": bool(attempt.get("camera_consent")), "snapshots": int(attempt.get("snapshot_count", 0)),
             "flagged": flagged}
 
@@ -448,7 +451,7 @@ def build_pipeline_router(require_session, generate_json=None):
     def generate_assessment(job_id: str, payload: dict, token: str):
         user = require_session(token)
         job = owned_job(user, job_id)
-        count = max(3, min(20, int(payload.get("count") or 10)))
+        count = max(1, min(20, int(payload.get("count") or 10)))
         if generate_json:
             prompt = (f"Create {count} multiple-choice questions to screen candidates for this job.\n"
                       f"Title: {job.get('title')}\nSkills: {job.get('skills')}\nExperience: {job.get('experience')} years\n"
@@ -632,6 +635,40 @@ def build_pipeline_router(require_session, generate_json=None):
                               "topic": q.get("topic")})            # never send answers
         return {"attempt_id": attempt["id"], "deadline": deadline.isoformat(),
                 "seconds_left": max(0, int((deadline - _now()).total_seconds())), "questions": questions}
+
+    @router.post("/applications/{application_id}/assessment/replace")
+    def replace_question(application_id: str, payload: dict, token: str):
+        """The candidate left the test and came back: swap the question they were on for an unused one."""
+        user = require_session(token)
+        if user["role"] != "candidate":
+            raise HTTPException(403, "Only the candidate's test can change questions.")
+        application, job = get_application(user, application_id)
+        attempt = latest_attempt(application_id)
+        if not attempt or attempt.get("submitted_at"):
+            raise HTTPException(409, "There is no test in progress.")
+        old_id = str(payload.get("question_id") or "")
+        ids = list(attempt.get("question_ids") or [])
+        if old_id not in ids:
+            raise HTTPException(404, "Question not found in this test.")
+        pool = {q["id"]: q for q in (job.get("assessment") or {}).get("questions", [])}
+        retired = list(attempt.get("retired_question_ids") or [])
+        spares = [qid for qid in pool if qid not in ids and qid not in retired]
+        order = dict(attempt.get("option_order") or {})
+        if spares:
+            new_id = random.choice(spares)
+            ids[ids.index(old_id)] = new_id
+            retired.append(old_id)
+            replaced = True
+        else:
+            new_id = old_id                      # no spare question: at least reshuffle its answer options
+            replaced = False
+        q = pool[new_id]
+        order[new_id] = random.sample(range(len(q["options"])), len(q["options"]))
+        db.assessment_attempts.update_one({"id": attempt["id"]}, {"$set": {
+            "question_ids": ids, "retired_question_ids": retired, "option_order": order}})
+        perm = order[new_id]
+        return {"replaced": replaced, "old_id": old_id,
+                "question": {"id": new_id, "question": q["question"], "options": [q["options"][i] for i in perm], "topic": q.get("topic")}}
 
     @router.post("/applications/{application_id}/assessment/submit")
     def submit_assessment(application_id: str, payload: dict, token: str):

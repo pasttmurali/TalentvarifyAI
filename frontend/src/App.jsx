@@ -63,6 +63,7 @@ export default function App() {
   const [user, setUser] = useState(null);       // Current logged-in user object ({ id, name, role, email, ... })
   const [jobs, setJobs] = useState([]);         // List of job postings
   const [applications, setApplications] = useState([]); // List of job applications
+  const [focusApplication, setFocusApplication] = useState(null); // { id, at } from a clicked notification
   const [page, setPage] = useState('dashboard'); // Navigation view state ('dashboard' | 'profile')
   const [loading, setLoading] = useState(Boolean(token)); // Spinner loading state
   const [startupError, setStartupError] = useState(''); // Global startup error message
@@ -210,6 +211,12 @@ export default function App() {
     setApplications((current) => current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)));
   };
 
+  // Recruiter: permanently remove an application, allowed only once it has been rejected
+  const deleteRejectedApplication = async (applicationId) => {
+    await apiRequest(`/api/recruiter/applications/${applicationId}?token=${encodeURIComponent(token)}`, { method: 'DELETE' });
+    setApplications((current) => current.filter((item) => item.id !== applicationId));
+  };
+
   const updateApplicationStatus = async (applicationId, status) => {
     const updated = await apiRequest(`/api/applications/${applicationId}/status?token=${encodeURIComponent(token)}`, {
       method: 'PATCH',
@@ -352,7 +359,7 @@ export default function App() {
                 <p className="text-xs capitalize text-slate-500">{user.role}</p>
               </div>
             </div>
-            <NotificationBell />
+            <NotificationBell onOpenApplication={user.role === 'candidate' ? (id) => { setPage('dashboard'); setFocusApplication({ id, at: Date.now() }); } : undefined} />
             <button
               type="button"
               onClick={logout}
@@ -382,6 +389,7 @@ export default function App() {
             onUpdateJob={updateJob}
             onDeleteJob={deleteJob}
             onUpdateApplicationStatus={updateApplicationStatus}
+            onDeleteApplication={deleteRejectedApplication}
             onApplicationUpdated={replaceApplication}
           />
         ) : (
@@ -396,6 +404,7 @@ export default function App() {
             onNavigateProfile={() => setPage('profile')}
             initialJobId={pendingJobId}
             onInitialJobOpened={() => rememberJob('')}
+            focusApplication={focusApplication}
           />
         )}
               </Suspense>

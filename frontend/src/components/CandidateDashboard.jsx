@@ -12,7 +12,7 @@ import MoreList from './MoreList';
 // PURPOSE: Candidate portal to browse jobs, upload CVs, view AI match scores, and apply.
 // =========================================================================================
 
-export default function CandidateDashboard({ jobs = [], user, token, applications = [], onSaveProfile, onApply, onWithdraw, onNavigateProfile, initialJobId = '', onInitialJobOpened }) {
+export default function CandidateDashboard({ jobs = [], user, token, applications = [], onSaveProfile, onApply, onWithdraw, onNavigateProfile, initialJobId = '', onInitialJobOpened, focusApplication = null }) {
   // ---------------------------------------------------------------------------------------
   // STEP 1: REFS & DOM ANCHORS
   // WHY THIS STEP:
@@ -476,7 +476,7 @@ export default function CandidateDashboard({ jobs = [], user, token, application
       </div>
     )}
 
-    <div ref={applicationsRef} className="scroll-mt-24"><ApplicationStatus applications={applications} jobs={jobs} onWithdraw={onWithdraw}/></div>
+    <div ref={applicationsRef} className="scroll-mt-24"><ApplicationStatus applications={applications} jobs={jobs} onWithdraw={onWithdraw} focusApplication={focusApplication}/></div>
   </div>;
 }
 
@@ -562,10 +562,22 @@ function ApplicationReview({ application }) {
   return <div ref={revealOnOpen} className="scroll-mt-24 border-t border-slate-200 bg-slate-50 px-5 py-5"><h3 className="mb-5 flex items-center gap-2 text-lg font-bold text-slate-900"><span className="rounded-lg bg-blue-100 p-1.5 text-blue-700"><Target size={18}/></span>Compatibility Analysis</h3><div className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]"><div><h4 className="text-xs font-bold uppercase text-slate-500">Submitted Profile</h4><dl className="mt-3 grid gap-3 text-sm"><div><dt className="text-xs text-slate-400">Candidate</dt><dd className="font-semibold text-slate-800">{profile.name||'Not recorded'}</dd></div><div><dt className="text-xs text-slate-400">Headline</dt><dd className="font-semibold text-slate-800">{profile.headline||'Not provided'}</dd></div><div><dt className="text-xs text-slate-400">Experience</dt><dd className="font-semibold text-slate-800">{application.candidateExperience??profile.experience??0} years / {application.requiredExperience??0} required</dd></div><div><dt className="text-xs text-slate-400">CV</dt><dd className="font-semibold text-slate-800">{profile.cvFileName||'Profile application'}</dd></div></dl></div><div><h4 className="text-xs font-bold uppercase text-slate-500">Final Score</h4><div className="mt-3 text-sm font-bold"><span className="rounded-lg bg-blue-600 px-3 py-2 text-white">{fmt(application.overallScore??application.score)}% total</span></div><div className="mt-5"><CandidateImprovementSuggestions analysis={analysis}/></div></div></div><div className="mt-5 border-t border-slate-200 pt-5"><h4 className="text-xs font-bold uppercase text-blue-700">Recommendation</h4><p className="mt-2 text-sm leading-6 text-slate-700">{analysis.recommendation?.reason||analysis.ai_suggestion||'Keep your profile evidence current and tailor it to the role requirements.'}</p></div></div>;
 }
 
-function ApplicationStatus({ applications, jobs, onWithdraw }) {
+function ApplicationStatus({ applications, jobs, onWithdraw, focusApplication }) {
   const [pendingWithdrawal, setPendingWithdrawal] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [progressId, setProgressId] = useState(null); // application whose hiring progress is open
+  // A clicked notification opens that application's progress tracker and scrolls to it
+  const handledFocus = useRef(null);
+  useEffect(() => {
+    if (!focusApplication?.id || handledFocus.current === focusApplication.at) return;
+    if (!applications.some((item) => item.id === focusApplication.id)) return;
+    handledFocus.current = focusApplication.at;   // run once per click, not on every re-render
+    setProgressId(focusApplication.id);
+    const timer = window.setTimeout(() => {
+      document.getElementById(`application-${focusApplication.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [focusApplication, applications]);
   const confirmWithdrawal = () => {
     onWithdraw(pendingWithdrawal.id);
     setPendingWithdrawal(null);
@@ -573,14 +585,14 @@ function ApplicationStatus({ applications, jobs, onWithdraw }) {
 
   return <section>
     <div className="mb-4 flex items-end justify-between"><div><h2 className="text-xl font-bold text-slate-900">My applications</h2><p className="mt-1 text-sm text-slate-500">Track every submitted application in one place.</p></div><span className="text-sm font-semibold text-slate-500">{applications.length} total</span></div>
-    <div className="grid gap-4">{applications.map((application)=>{const job=jobs.find((item)=>item.id===application.jobId);const expanded=expandedId===application.id;return <ApplicationCard key={application.id} application={application} job={job}
+    <div className="grid gap-4">{applications.map((application)=>{const job=jobs.find((item)=>item.id===application.jobId);const expanded=expandedId===application.id;return <div key={application.id} id={`application-${application.id}`} className="scroll-mt-24"><ApplicationCard application={application} job={job}
       progressOpen={progressId===application.id} detailsOpen={expanded}
       onToggleProgress={()=>setProgressId(progressId===application.id?null:application.id)}
       onToggleDetails={()=>setExpandedId(expanded?null:application.id)}
       onWithdraw={()=>setPendingWithdrawal(application)}>
       {progressId===application.id&&<ApplicationJourney applicationId={application.id} candidateName={application.candidateSnapshot?.name}/>}
       {expanded&&<ApplicationReview application={application}/>}
-    </ApplicationCard>})}{!applications.length&&<div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center"><Briefcase className="mx-auto text-slate-300" size={32}/><p className="mt-3 font-semibold text-slate-600">No applications yet</p><p className="mt-1 text-sm text-slate-400">Analyze a role and confirm your first application.</p></div>}</div>
+    </ApplicationCard></div>})}{!applications.length&&<div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center"><Briefcase className="mx-auto text-slate-300" size={32}/><p className="mt-3 font-semibold text-slate-600">No applications yet</p><p className="mt-1 text-sm text-slate-400">Analyze a role and confirm your first application.</p></div>}</div>
     {pendingWithdrawal && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="withdraw-title"><div className="w-full max-w-md rounded-lg bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h3 id="withdraw-title" className="font-bold text-slate-900">Withdraw Application</h3><button onClick={()=>setPendingWithdrawal(null)} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Close"><X size={19}/></button></div><div className="p-5"><p className="text-sm leading-6 text-slate-600">Are you sure you want to withdraw your application for <strong className="text-slate-900">{pendingWithdrawal.jobTitle}</strong>? This application record will be removed.</p><div className="mt-6 flex justify-end gap-3"><button onClick={()=>setPendingWithdrawal(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancel</button><button onClick={confirmWithdrawal} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Withdraw Application</button></div></div></div></div>}
   </section>;
 }

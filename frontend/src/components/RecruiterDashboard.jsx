@@ -83,6 +83,7 @@ export default function RecruiterDashboard({
   onUpdateJob,
   onDeleteJob,
   onUpdateApplicationStatus,
+  onDeleteApplication,
   onApplicationUpdated,
 }) {
   const emptyJob = {
@@ -150,6 +151,17 @@ export default function RecruiterDashboard({
   const candidateId = expandedApplication?.candidateId;
 
   const updateStatus = (id, status) => onUpdateApplicationStatus(id, status);
+  const deleteApplication = async (application) => {
+    const name = application.candidateSnapshot?.name || 'this candidate';
+    if (!window.confirm(`Permanently delete ${name}'s rejected application for ${application.jobTitle}? This cannot be undone.`)) return;
+    try {
+      await onDeleteApplication(application.id);
+      if (expandedId === application.id) setExpandedId(null);
+      setActionMessage(`${name}'s application was deleted.`);
+    } catch (error) {
+      setActionMessage(friendlyError(error) || 'Could not delete this application.');
+    }
+  };
   const closeForm = () => {
     setShowForm(false);
     setEditingJobId(null);
@@ -529,6 +541,7 @@ export default function RecruiterDashboard({
                           : <User size={20} />}
                       </span>
                       <div>
+                        {application.ref && <p className="font-mono text-[10px] font-bold tracking-wider text-slate-400">{application.ref}</p>}
                         <div className="flex items-center gap-2">
                           <p className="font-bold text-slate-900">{profile.name || 'Candidate'}</p>
                           {hasGithub && (
@@ -570,6 +583,17 @@ export default function RecruiterDashboard({
                         <Eye size={15} />
                         {expanded ? 'Hide Details' : 'Review Details'}
                       </button>
+                      {/reject/i.test(application.status || '') && (
+                        <button
+                          type="button"
+                          onClick={() => deleteApplication(application)}
+                          className="flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                          aria-label="Delete rejected application"
+                          title="Delete rejected application"
+                        >
+                          <Trash2 size={15} /> Delete
+                        </button>
+                      )}
                     </div>
                     {stepsId === application.id && <CandidateSteps application={application} onClose={() => setStepsId(null)} onChanged={onApplicationUpdated} />}
                   </div>

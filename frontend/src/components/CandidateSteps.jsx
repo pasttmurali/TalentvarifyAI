@@ -27,7 +27,7 @@ function IntegrityNote({ integrity, applicationId }) {
   const [error, setError] = useState('');
   if (!integrity) return null;
   const { left_test: left = 0, away_seconds: away = 0, copy_paste_attempts: copies = 0, flagged,
-    no_face: noFace = 0, looking_away: lookingAway = 0, multiple_faces: others = 0, camera_off: cameraOff = 0, devtools_or_second_screen: tools = 0,
+    no_face: noFace = 0, looking_away: lookingAway = 0, multiple_faces: others = 0, camera_off: cameraOff = 0, devtools_or_second_screen: tools = 0, phone_detected: phone = 0, questions_replaced: replaced = 0,
     fullscreen_exits: fullscreen = 0, camera_proctored: proctored, snapshots = 0 } = integrity;
   const issues = [
     left && `left the test ${left}× (${away}s away)`,
@@ -35,6 +35,8 @@ function IntegrityNote({ integrity, applicationId }) {
     noFace && `face not visible ${noFace}×`,
     lookingAway && `looked away from the screen ${lookingAway}×`,
     others && `another person visible ${others}×`,
+    phone && `mobile phone detected ${phone}×`,
+    replaced && `${replaced} question${replaced > 1 ? 's' : ''} replaced after leaving the test`,
     cameraOff && `camera turned off ${cameraOff}×`,
     fullscreen && `left full screen ${fullscreen}×`,
     tools && `developer tools / second screen ${tools}×`,

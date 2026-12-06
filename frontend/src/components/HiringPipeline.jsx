@@ -193,19 +193,28 @@ export function AssessmentBuilder({ data, jobId, onSaved }) {
   const [perCandidate, setPerCandidate] = useState(data.assessment?.questions_per_candidate || '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const update = (i, patch) => setQuestions(questions.map((q, idx) => (idx === i ? { ...q, ...patch } : q)));
+  const [genCount, setGenCount] = useState(10);
+  const [drafts, setDrafts] = useState([]);          // generated questions waiting for the recruiter to pick
+  const [picked, setPicked] = useState({});           // draft index -> kept?
+  const savedCount = data.assessment?.questions?.length || 0;
+  const [dirty, setDirty] = useState(false);
+  const pickedCount = drafts.filter((_, i) => picked[i]).length;
+  const update = (i, patch) => { setDirty(true); setQuestions(questions.map((q, idx) => (idx === i ? { ...q, ...patch } : q))); };
   const generate = async () => {
     setBusy(true); setMsg('');
     try {
-      const result = await apiRequest(`/api/jobs/${jobId}/assessment/generate`, { method: 'POST', body: JSON.stringify({ count: 10 }) });
-      setQuestions([...questions, ...result.questions]);
-      setMsg(result.source === 'ai' ? 'AI added 10 job-specific questions. Review them before saving.' : 'Added 10 questions from the built-in bank (AI unavailable). Review before saving.');
+      const count = Math.max(1, Math.min(20, Number(genCount) || 10));
+      const result = await apiRequest(`/api/jobs/${jobId}/assessment/generate`, { method: 'POST', body: JSON.stringify({ count }) });
+      setDrafts(result.questions);
+      setPicked(Object.fromEntries(result.questions.map((_, i) => [i, true])));
+      setMsg(`${result.questions.length} ${result.source === 'ai' ? 'AI job-specific' : 'question-bank (AI unavailable)'} questions generated. Untick the ones you don't want, then add them to the test.`);
     } catch (err) { setMsg(friendlyError(err)); } finally { setBusy(false); }
   };
   const save = async () => {
     try {
       await apiRequest(`/api/jobs/${jobId}/assessment`, { method: 'PUT', body: JSON.stringify({ questions, duration_minutes: Number(duration), pass_mark: Number(passMark), questions_per_candidate: Number(perCandidate) || 0 }) });
-      setMsg('Online test saved.'); onSaved();
+      setDirty(false);
+      setMsg('Online test saved. Candidates at this step can now take it.'); onSaved();
     } catch (err) { setMsg(friendlyError(err)); }
   };
   return (
@@ -214,10 +223,45 @@ export function AssessmentBuilder({ data, jobId, onSaved }) {
         <label className="text-sm font-semibold text-slate-700">Time limit (min)<input type="number" min="5" max="180" value={duration} onChange={(e) => setDuration(e.target.value)} className={`${inputClass} mt-1 w-28`} /></label>
         <label className="text-sm font-semibold text-slate-700">Pass mark (%)<input type="number" min="0" max="100" value={passMark} onChange={(e) => setPassMark(e.target.value)} className={`${inputClass} mt-1 w-28`} /></label>
         <label className="text-sm font-semibold text-slate-700" title="Each candidate gets this many random questions from the list. Leave empty to give everyone all questions.">Questions per candidate<input type="number" min="1" max={questions.length || 1} value={perCandidate} onChange={(e) => setPerCandidate(e.target.value)} placeholder="All" className={`${inputClass} mt-1 w-28`} /></label>
-        <button type="button" onClick={generate} disabled={busy} className="flex items-center gap-2 rounded-xl border border-blue-200 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} Generate 10 questions</button>
-        <button type="button" onClick={() => setQuestions([...questions, { question: '', options: ['', '', '', ''], answer_index: 0, topic: 'General' }])} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><Plus size={16} /> Add question</button>
+        <label className="text-sm font-semibold text-slate-700">How many to generate?<input type="number" min="1" max="20" value={genCount} onChange={(e) => setGenCount(e.target.value)} className={`${inputClass} mt-1 w-28`} /></label>
+        <button type="button" onClick={generate} disabled={busy} className="flex items-center gap-2 rounded-xl border border-blue-200 px-4 py-2.5 text-sm font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-60">{busy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} {busy ? 'Generating...' : `Generate ${Math.max(1, Math.min(20, Number(genCount) || 10))} questions`}</button>
+        <button type="button" onClick={() => { setDirty(true); setQuestions([...questions, { question: '', options: ['', '', '', ''], answer_index: 0, topic: 'General' }]); }} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><Plus size={16} /> Add question</button>
       </div>
       {msg && <p className="mt-3 text-sm font-semibold text-blue-700">{msg}</p>}
+      <p className={`mt-3 rounded-xl px-3 py-2 text-xs font-bold ${savedCount && !dirty ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+        {savedCount && !dirty ? `Test is live: candidates can take it (${savedCount} questions saved).` : savedCount ? 'You have unsaved changes. Candidates still get the last saved test until you save.' : 'Not published yet: candidates can take the test only after you save it.'}
+      </p>
+      {drafts.length > 0 && (
+        <div className="mt-4 rounded-2xl border-2 border-blue-200 bg-blue-50/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-bold text-slate-800">Generated questions: pick the ones to use ({pickedCount}/{drafts.length} selected)</p>
+            <div className="flex gap-2 text-xs font-bold">
+              <button type="button" onClick={() => setPicked(Object.fromEntries(drafts.map((_, i) => [i, true])))} className="rounded-lg px-2 py-1 text-blue-700 hover:bg-blue-100">Select all</button>
+              <button type="button" onClick={() => setPicked({})} className="rounded-lg px-2 py-1 text-slate-600 hover:bg-slate-100">Clear</button>
+            </div>
+          </div>
+          <div className="mt-3 max-h-[28rem] space-y-2 overflow-y-auto pr-1">
+            {drafts.map((q, i) => (
+              <label key={q.id || i} className={`flex cursor-pointer items-start gap-3 rounded-xl border bg-white p-3 text-sm ${picked[i] ? 'border-blue-300' : 'border-slate-200 opacity-60'}`}>
+                <input type="checkbox" checked={Boolean(picked[i])} onChange={(e) => setPicked({ ...picked, [i]: e.target.checked })} className="mt-1" />
+                <span className="min-w-0">
+                  <span className="font-semibold text-slate-800">{q.question}</span>
+                  <span className="mt-1 block text-xs text-slate-500">{q.options.map((o, oi) => (oi === q.answer_index ? `✓ ${o}` : o)).join('  ·  ')}</span>
+                  <span className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">{q.topic || 'General'}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => { setDrafts([]); setPicked({}); setMsg(''); }} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Discard</button>
+            <button type="button" disabled={!pickedCount} onClick={() => {
+              setQuestions([...questions, ...drafts.filter((_, i) => picked[i])]);
+              setDrafts([]); setPicked({}); setDirty(true);
+              setMsg(`${pickedCount} question${pickedCount > 1 ? 's' : ''} added. Edit if needed, then save the test.`);
+            }} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Add {pickedCount} selected to test</button>
+          </div>
+        </div>
+      )}
       <p className="mt-3 rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-slate-600">
         Anti-cheating: every candidate gets the questions and answer options in a random order{Number(perCandidate) > 0 ? ` and ${perCandidate} random questions out of ${questions.length}` : ''}. Leaving the test tab, switching windows and copy/paste attempts are recorded and shown with the score. Tip: add more questions than you ask (for example 30 in the list, 10 per candidate) so candidates get different tests.
       </p>
@@ -227,7 +271,7 @@ export function AssessmentBuilder({ data, jobId, onSaved }) {
             <div className="flex items-start gap-2">
               <span className="mt-2 text-sm font-bold text-slate-400">{i + 1}.</span>
               <textarea value={q.question} onChange={(e) => update(i, { question: e.target.value })} rows={2} placeholder="Question" className={inputClass} />
-              <button type="button" onClick={() => setQuestions(questions.filter((_, idx) => idx !== i))} aria-label="Delete question" className="rounded p-2 text-red-400 hover:bg-red-50"><Trash2 size={16} /></button>
+              <button type="button" onClick={() => { setDirty(true); setQuestions(questions.filter((_, idx) => idx !== i)); }} aria-label="Delete question" className="rounded p-2 text-red-400 hover:bg-red-50"><Trash2 size={16} /></button>
             </div>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {q.options.map((option, oi) => (
@@ -242,7 +286,7 @@ export function AssessmentBuilder({ data, jobId, onSaved }) {
         ))}
         {!questions.length && <p className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No questions yet. Generate or add questions for this job's online test.</p>}
       </div>
-      {questions.length > 0 && <button type="button" onClick={save} className="mt-5 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white">Save online test ({questions.length} questions)</button>}
+      {questions.length > 0 && <button type="button" onClick={save} className="mt-5 w-full rounded-xl bg-blue-600 px-4 py-3 font-bold text-white">{dirty || !savedCount ? 'Save & publish' : 'Saved'} online test ({questions.length} questions)</button>}
     </div>
   );
 }

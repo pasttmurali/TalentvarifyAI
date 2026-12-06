@@ -340,9 +340,26 @@ def ensure_database():
         raise HTTPException(status_code=503, detail="MongoDB is unavailable. Start MongoDB or check MONGODB_URI.") from exc
 
 
+def next_application_ref() -> str:
+    """Readable, sequential application number: C00001, C00002, ..."""
+    counter = db.counters.find_one_and_update({"_id": "application_ref"}, {"$inc": {"seq": 1}},
+                                              upsert=True, return_document=ReturnDocument.AFTER)
+    return f"C{counter['seq']:05d}"
+
+
+def backfill_application_refs():
+    """Give older applications (created before numbering existed) a number, oldest first."""
+    try:
+        for item in db.applications.find({"ref": {"$exists": False}}, {"id": 1}).sort("appliedAt", 1):
+            db.applications.update_one({"id": item["id"], "ref": {"$exists": False}}, {"$set": {"ref": next_application_ref()}})
+    except Exception as exc:  # never block startup on this
+        print(f"Application number backfill skipped: {exc}")
+
+
 @app.on_event("startup")
 async def startup_database():
     ensure_database()
+    backfill_application_refs()
     # Interview reminders (15 minutes before and at the start time). Set MEETING_REMINDERS=false to disable.
     if os.getenv("MEETING_REMINDERS", "true").strip().lower() != "false":
         from hiring_pipeline import reminder_loop
@@ -1504,6 +1521,7 @@ async def create_application(payload: DocumentPayload, token: str):
         "linkedinUrl": safe_linkedin_url(user.get("linkedinUrl") or (cand_profile.get("social_links") or {}).get("linkedin_url")),
         "profilePhotoUrl": user.get("profilePhotoUrl") if user.get("photoVisibleToRecruiters") is True else None,
         "photoVisibleToRecruiters": user.get("photoVisibleToRecruiters") is True}
+    application["ref"] = next_application_ref()
     db.applications.insert_one(application)
 
     # Store immutable analysis_run audit record
@@ -1687,6 +1705,26 @@ def delete_application(application_id: str, token: str):
     result = db.applications.delete_one({"id": application_id, "userId": user["id"]})
     if not result.deleted_count:
         raise HTTPException(status_code=404, detail="Application not found.")
+    return {"ok": True}
+
+
+@app.delete("/api/recruiter/applications/{application_id}")
+def recruiter_delete_application(application_id: str, token: str):
+    """A recruiter permanently removes an application from one of their jobs, only after rejecting it."""
+    user = require_session(token)
+    if user["role"] != "recruiter":
+        raise HTTPException(status_code=403, detail="Only recruiters can delete applications.")
+    owned_jobs = [item["id"] for item in db.jobs.find({"recruiterId": user["id"]}, {"id": 1})]
+    application = db.applications.find_one({"id": application_id, "jobId": {"$in": owned_jobs}}, {"status": 1})
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found.")
+    if "reject" not in str(application.get("status", "")).lower():
+        raise HTTPException(status_code=409, detail="Reject this application before deleting it.")
+    for collection in ("assessment_attempts", "proctor_snapshots", "interview_schedules", "technical_assessments", "interviews",
+                       "ai_evaluations", "score_overrides", "final_decisions"):
+        db[collection].delete_many({"application_id": application_id})
+    db.applications.delete_one({"id": application_id})
+    audit(db, "application_deleted", user["id"], "application", application_id, {"status": application.get("status")})
     return {"ok": True}
 
 

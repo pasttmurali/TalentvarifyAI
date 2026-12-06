@@ -19,8 +19,8 @@ function formatWhen(iso) {
 // Every rule must be accepted (ticked) before the test can start
 const TEST_RULES = [
   'The timer starts when I click Start test and keeps running even if I close or refresh the page. The test is submitted automatically when time runs out, and I can take it only once.',
-  'I will stay on this tab in full screen. Switching tabs, windows or apps, or leaving full screen, is recorded and shown to the recruiter.',
-  'My camera stays on until the end. I will keep my face visible and my eyes on the screen. Looking away, leaving my seat or another person appearing is detected by AI and a photo is saved as evidence.',
+  'I will stay on this tab in full screen. Switching tabs, windows or apps, or leaving full screen, is recorded and shown to the recruiter. If I leave and come back, the question I was on is replaced with a new one.',
+  'My camera stays on until the end. I will keep my face visible and my eyes on the screen. Looking away (sideways, up or down), using a phone, leaving my seat or another person appearing is detected by AI and a photo is saved as evidence.',
   'I will not use my phone, another person, AI tools (ChatGPT etc.), search engines or a second screen. Copy, paste, right-click and developer tools are blocked and recorded.',
   'My questions and answer options are in a random order, different from other candidates. I may be asked to explain my answers in the interview.',
   'I agree to camera monitoring for this test. Photos are encrypted, shown only to the recruiter of this job, and deleted automatically after 90 days.',
@@ -38,6 +38,32 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
   const [warning, setWarning] = useState('');
   const submittedRef = useRef(false);
   const awaySince = useRef(null);
+  const leftOnQuestion = useRef(null);   // question on screen when the candidate left the test
+  const [replacedIds, setReplacedIds] = useState({});
+
+  // Which question is on screen now (the one nearest the middle of the viewport)
+  const visibleQuestion = () => {
+    const middle = window.innerHeight / 2;
+    let best = null; let distance = Infinity;
+    document.querySelectorAll('[data-qid]').forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      const d = rect.top <= middle && rect.bottom >= middle ? 0 : Math.min(Math.abs(rect.top - middle), Math.abs(rect.bottom - middle));
+      if (d < distance) { distance = d; best = el.getAttribute('data-qid'); }
+    });
+    return best;
+  };
+  // Came back after leaving: swap that question for a new one so it cannot be looked up
+  const replaceLeftQuestion = useCallback(() => {
+    const qid = leftOnQuestion.current;
+    leftOnQuestion.current = null;
+    if (!qid) return;
+    apiRequest(`/api/applications/${applicationId}/assessment/replace`, { method: 'POST', body: JSON.stringify({ question_id: qid }) })
+      .then((data) => {
+        setTest((current) => current && { ...current, questions: current.questions.map((q) => (q.id === data.old_id ? data.question : q)) });
+        setAnswers((current) => { const next = { ...current }; delete next[data.old_id]; delete next[data.question.id]; return next; });
+        setReplacedIds((current) => ({ ...current, [data.question.id]: true }));
+      }).catch(() => {});
+  }, [applicationId]);
 
   // Report an integrity event to the server (best effort, never blocks the test)
   const report = useCallback((type, durationMs = 0) => {
@@ -82,18 +108,23 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
   useEffect(() => {
     if (!test || result) return undefined;
     const onVisibility = () => {
-      if (document.hidden) { awaySince.current = Date.now(); return; }
+      if (document.hidden) { awaySince.current = Date.now(); leftOnQuestion.current = leftOnQuestion.current || visibleQuestion(); return; }
       const away = awaySince.current ? Date.now() - awaySince.current : 0;
       awaySince.current = null;
       report('tab_hidden', away);
-      warn(`You left the test tab (${Math.round(away / 1000)}s). This is recorded and shown to the recruiter.`);
+      proctor.snapshot('tab_hidden');
+      replaceLeftQuestion();
+      warn(`You left the test tab (${Math.round(away / 1000)}s). That question was replaced with a new one. This is recorded and shown to the recruiter.`);
     };
-    const onBlur = () => { if (!document.hidden) { awaySince.current = Date.now(); } };
+    const onBlur = () => { if (!document.hidden) { awaySince.current = Date.now(); leftOnQuestion.current = visibleQuestion(); } };
     const onFocus = () => {
       if (document.hidden || !awaySince.current) return;
       const away = Date.now() - awaySince.current;
       awaySince.current = null;
-      if (away > 1500) { report('window_blur', away); warn(`You switched to another window (${Math.round(away / 1000)}s). This is recorded.`); }
+      if (away > 1500) {
+        report('window_blur', away); proctor.snapshot('window_blur'); replaceLeftQuestion();
+        warn(`You switched to another window (${Math.round(away / 1000)}s). That question was replaced with a new one. This is recorded.`);
+      } else { leftOnQuestion.current = null; }
     };
     const block = (type) => (event) => { event.preventDefault(); report(type); warn('Copying and pasting is disabled during the test.'); };
     const onCopy = block('copy_attempt');
@@ -214,7 +245,8 @@ function TestRunner({ applicationId, onClose, onSubmitted }) {
               <p className="mb-4 text-sm text-slate-500">Answer all questions, then submit. The test submits automatically when the timer reaches zero. {answered}/{test.questions.length} answered.</p>
               <ol className="space-y-4">
                 {test.questions.map((q, i) => (
-                  <li key={q.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <li key={q.id} data-qid={q.id} className={`rounded-2xl border bg-white p-5 ${replacedIds[q.id] ? 'border-amber-300 ring-2 ring-amber-100' : 'border-slate-200'}`}>
+                    {replacedIds[q.id] && <p className="mb-2 text-xs font-bold text-amber-700">New question: you left the test while on this question.</p>}
                     <p className="font-semibold text-slate-900">{i + 1}. {q.question}</p>
                     <div className="mt-3 grid gap-2">
                       {q.options.map((option, oi) => (
