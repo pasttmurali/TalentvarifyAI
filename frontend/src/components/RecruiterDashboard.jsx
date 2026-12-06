@@ -399,11 +399,11 @@ export default function RecruiterDashboard({
         </h3>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {jobs.map((job) => (
-            <article key={job.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <article key={job.id} className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
               <JobImage src={job.imageUrl} title={job.title} className="mb-4 h-36 w-full rounded-lg" />
               <div className="flex items-start justify-between gap-3">
-                <h4 className="font-bold">{job.title}</h4>
-                <div className="flex items-center gap-2">
+                <h4 className="min-w-0 break-words font-bold">{job.title}</h4>
+                <div className="flex shrink-0 items-center gap-1.5">
                   <span className="rounded-full bg-green-50 px-2 py-1 text-[10px] font-bold text-green-700">ACTIVE</span>
                   <button
                     type="button"
@@ -444,11 +444,11 @@ export default function RecruiterDashboard({
                 </span>
                 <span>{Number(job.experience || 0)}+ years</span>
               </div>
-              <p className="mt-3 text-xs leading-5 text-slate-500">{job.description}</p>
+              <p className="mb-4 mt-3 line-clamp-4 text-xs leading-5 text-slate-500">{job.description}</p>
               <button
                 type="button"
                 onClick={() => setPipelineJobId(job.id)}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-bold text-white"
+                className="mt-auto flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-bold text-white"
               >
                 Hiring pipeline
                 <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">{allApplications.filter((item) => item.jobId === job.id && !['Withdrawn', 'Application Withdrawn'].includes(item.status)).length}</span>
@@ -521,7 +521,7 @@ export default function RecruiterDashboard({
 
               return (
                 <article key={application.id}>
-                  <div className="grid gap-4 p-5 lg:grid-cols-[1.2fr_1fr_auto] lg:items-center">
+                  <div className="grid gap-4 p-5 lg:grid-cols-[minmax(0,1fr)_11rem_auto] lg:items-center">
                     <div className="flex items-center gap-3">
                       <span className="flex h-11 w-11 shrink-0 overflow-hidden items-center justify-center rounded-full bg-blue-50 text-blue-700">
                         {profile.photoVisibleToRecruiters && profile.profilePhotoUrl
@@ -551,8 +551,8 @@ export default function RecruiterDashboard({
                     <div className="grid gap-2">
                       <Score label="AI match" value={application.score} good />
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold capitalize text-amber-700">
+                    <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
+                      <span className="min-w-[9.5rem] rounded-full bg-amber-50 px-3 py-1.5 text-center text-xs font-bold capitalize text-amber-700">
                         {application.status}
                       </span>
                       <button
@@ -565,7 +565,7 @@ export default function RecruiterDashboard({
                       </button>
                       <button
                         onClick={() => setExpandedId(expanded ? null : application.id)}
-                        className="flex items-center gap-1 rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-50"
+                        className="flex min-w-[8.5rem] items-center justify-center gap-1 rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-50"
                       >
                         <Eye size={15} />
                         {expanded ? 'Hide Details' : 'Review Details'}
