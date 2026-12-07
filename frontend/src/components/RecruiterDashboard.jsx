@@ -462,7 +462,7 @@ export default function RecruiterDashboard({
                 onClick={() => setPipelineJobId(job.id)}
                 className="mt-auto flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 text-sm font-bold text-white"
               >
-                Hiring pipeline
+                Manage Applicants
                 <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">{allApplications.filter((item) => item.jobId === job.id && !['Withdrawn', 'Application Withdrawn'].includes(item.status)).length}</span>
               </button>
             </article>
