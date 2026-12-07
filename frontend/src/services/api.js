@@ -7,7 +7,7 @@
 
 // STEP 1: Determine the Backend API Base URL
 // In development, Vite's proxy forwards relative paths ('/api/...'), so API_URL defaults to '' (empty string).
-// In production, VITE_API_URL can specify a deployed backend domain (e.g. 'https://api.talentverify.com').
+// In production, VITE_API_URL can specify a deployed backend domain (e.g. 'https://api.talquev.com').
 const API_URL = import.meta.env.VITE_API_URL || '';
 
 /**
@@ -91,7 +91,7 @@ export async function apiRequest(path, options = {}) {
     path = extracted.path;
     const bearer = extracted.token || authToken;
     if (bearer && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${bearer}`);
-    headers.set("X-Requested-With", "TalentVerifyAI");   // the API firewall only accepts requests from this app
+    headers.set("X-Requested-With", "Talquev");   // the API firewall only accepts requests from this app
 
     // WHY THIS STEP: If sending a JSON payload string, we must tell the server
     // that the Content-Type is 'application/json'. We skip this if sending FormData (file uploads),
