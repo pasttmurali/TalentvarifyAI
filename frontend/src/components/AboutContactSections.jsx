@@ -265,7 +265,7 @@ export function ContactSection() {
   ];
 
   return (
-    <section id="contact" className="relative scroll-mt-[90px] overflow-hidden bg-slate-950 py-16 text-white sm:py-24">
+    <section id="contact" className="relative scroll-mt-[90px] overflow-hidden bg-slate-950 py-12 text-white sm:py-20">
       <div className="pointer-events-none absolute inset-0 bg-[url('/landing-network-bg.png')] bg-cover bg-center opacity-[0.08] invert" />
       <div className="pointer-events-none absolute -left-24 top-0 h-80 w-80 rounded-full bg-blue-500/25 blur-3xl animate-float-blob" />
       <div className="pointer-events-none absolute -right-24 bottom-0 h-80 w-80 rounded-full bg-indigo-500/20 blur-3xl animate-float-blob [animation-delay:-8s]" />
@@ -278,21 +278,23 @@ export function ContactSection() {
           <p className="mt-4 text-lg text-blue-100/80">Questions about hiring, your profile, or partnering with us? Reach out any way you like.</p>
         </div>
 
-        <div className="mt-12 grid gap-5 md:grid-cols-3">
+        <div className="mt-8 grid gap-3 sm:mt-12 md:grid-cols-3 md:gap-4">
           {cards.map(({ key, icon: Icon, title, value, note, href, action, accent }) => (
-            <div key={key} className="group flex flex-col rounded-3xl border border-white/10 bg-white/[0.06] p-7 backdrop-blur transition duration-300 hover:-translate-y-1.5 hover:border-blue-300/40 hover:bg-white/[0.1]">
-              <span className={`flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br ${accent} shadow-lg transition group-hover:scale-110 group-hover:-rotate-3`}>
-                <Icon size={26} />
+            <div key={key} className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.06] p-3.5 backdrop-blur transition duration-300 hover:border-blue-300/40 hover:bg-white/[0.1] sm:gap-4 sm:p-4">
+              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${accent} shadow-lg transition group-hover:scale-110`}>
+                <Icon size={20} />
               </span>
-              <p className="mt-6 text-sm font-bold uppercase tracking-widest text-blue-200">{title}</p>
-              <button type="button" onClick={() => copy(value, key)} title="Click to copy"
-                className="mt-1 text-left text-xl font-extrabold [overflow-wrap:anywhere] hover:text-blue-200">
-                {value}
-              </button>
-              <p className="mt-1 text-sm text-blue-100/70">{copied === key ? '✓ Copied to clipboard' : note}</p>
-              <a href={href} target={key === 'whatsapp' ? '_blank' : undefined} rel="noopener noreferrer"
-                className="mt-6 inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-slate-950 hover:bg-blue-100">
-                {action}
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-blue-200">{title}</p>
+                <button type="button" onClick={() => copy(value, key)} title="Click to copy"
+                  className="block max-w-full truncate text-left text-sm font-extrabold hover:text-blue-200 sm:text-base">
+                  {value}
+                </button>
+                <p className="truncate text-xs text-blue-100/70">{copied === key ? '✓ Copied' : note}</p>
+              </div>
+              <a href={href} target={key === 'whatsapp' ? '_blank' : undefined} rel="noopener noreferrer" aria-label={action} title={action}
+                className="shrink-0 rounded-full bg-white px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-blue-100">
+                {key === 'whatsapp' ? 'Chat' : key === 'phone' ? 'Call' : 'Email'}
               </a>
             </div>
           ))}

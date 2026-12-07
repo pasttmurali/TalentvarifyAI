@@ -23,7 +23,8 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [newPassword, setNewPassword] = useState('');
-  const [googleClientId, setGoogleClientId] = useState('');
+  // Remembered from the last visit so the Google button appears at once instead of after the API call
+  const [googleClientId, setGoogleClientId] = useState(() => { try { return localStorage.getItem('tv-google-client-id') || ''; } catch { return ''; } });
   const [pendingGoogleCredential, setPendingGoogleCredential] = useState('');
   const [googleRoleGate, setGoogleRoleGate] = useState(false);
   const googleButton = useRef(null);
@@ -33,7 +34,11 @@ export default function LoginPage({ onLogin, onAuthenticated, initialError = '',
   latest.current = { mode, role, company, location, onAuthenticated };
 
   useEffect(() => {
-    apiRequest('/api/auth/config').then((config) => setGoogleClientId(config.googleClientId || '')).catch(() => {});
+    apiRequest('/api/auth/config').then((config) => {
+      const id = config.googleClientId || '';
+      setGoogleClientId(id);
+      try { if (id) localStorage.setItem('tv-google-client-id', id); else localStorage.removeItem('tv-google-client-id'); } catch { /* storage blocked */ }
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
