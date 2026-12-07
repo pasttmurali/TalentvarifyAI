@@ -68,6 +68,39 @@ function RichText({ text }) {
  */
 export default function ChatAssistant({ token = '', user = null }) {
   const [open, setOpen] = useState(false);
+  // Launcher can be dragged anywhere on screen (mouse or touch); its place is remembered
+  const [dock, setDock] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('tv-chat-dock')) || { right: 18, bottom: 18 }; } catch { return { right: 18, bottom: 18 }; }
+  });
+  const drag = useRef(null);
+  const clampDock = (right, bottom) => ({
+    right: Math.max(8, Math.min(window.innerWidth - 64, right)),
+    bottom: Math.max(8, Math.min(window.innerHeight - 64, bottom)),
+  });
+  useEffect(() => {
+    const fit = () => setDock((d) => clampDock(d.right, d.bottom));
+    fit(); window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+  const onLauncherDown = (event) => {
+    drag.current = { x: event.clientX, y: event.clientY, start: dock, moved: false };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const onLauncherMove = (event) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = event.clientX - d.x; const dy = event.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 6) return;     // small wobble still counts as a tap
+    d.moved = true;
+    setDock(clampDock(d.start.right - dx, d.start.bottom - dy));
+  };
+  const onLauncherUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d) return;
+    if (d.moved) { setDock((cur) => { try { localStorage.setItem('tv-chat-dock', JSON.stringify(cur)); } catch { /* ignore */ } return cur; }); return; }
+    setOpen((value) => !value);
+  };
   const [messages, setMessages] = useState(readHistory);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -187,10 +220,16 @@ export default function ChatAssistant({ token = '', user = null }) {
       {/* Launcher */}
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-label={open ? 'Close Talquev AI' : 'Open Talquev AI assistant'}
+        onPointerDown={onLauncherDown}
+        onPointerMove={onLauncherMove}
+        onPointerUp={onLauncherUp}
+        onPointerCancel={() => { drag.current = null; }}
+        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpen((value) => !value); } }}
+        style={{ right: dock.right, bottom: dock.bottom, touchAction: 'none' }}
+        title="Drag to move"
+        aria-label={open ? 'Close Talquev AI' : 'Open Talquev AI assistant (drag to move)'}
         aria-expanded={open}
-        className="group fixed bottom-[18px] right-[18px] z-50 flex h-[52px] items-center gap-2 rounded-full bg-gradient-to-br from-blue-500 to-blue-800 pl-3.5 pr-3.5 text-white shadow-[0_14px_30px_-10px_rgb(10_46_68/0.8)] hover:pr-5 sm:pr-5"
+        className="group fixed z-50 flex cursor-grab select-none active:cursor-grabbing h-[52px] items-center gap-2 rounded-full bg-gradient-to-br from-blue-500 to-blue-800 pl-3.5 pr-3.5 text-white shadow-[0_14px_30px_-10px_rgb(10_46_68/0.8)] hover:pr-5 sm:pr-5"
       >
         {!open && <span className="absolute inset-0 -z-10 animate-ping rounded-full bg-blue-400 opacity-20" />}
         {open ? <X size={24} /> : <MessageCircle size={24} />}
