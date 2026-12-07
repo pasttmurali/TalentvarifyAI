@@ -24,6 +24,17 @@ export function Modal({ title, onClose, children, wide = false }) {
 
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm';
 
+/** Run one request per item, a few at a time, so 100 candidates do not flood the server. */
+async function inBatches(items, worker, onProgress, size = 6) {
+  let ok = 0; const failed = [];
+  for (let i = 0; i < items.length; i += size) {
+    const results = await Promise.allSettled(items.slice(i, i + size).map(worker));
+    results.forEach((res, k) => { if (res.status === 'fulfilled') ok += 1; else failed.push(items[i + k]); });
+    onProgress?.(Math.min(items.length, i + size));
+  }
+  return { ok, failed };
+}
+
 // Free Jitsi Meet room: works instantly in the browser, no account or API key needed.
 // The random part makes the room name hard to guess.
 function jitsiLink(card) {
@@ -32,7 +43,12 @@ function jitsiLink(card) {
   return `https://meet.jit.si/Talquev-${name}-${random}`;
 }
 
-export function ScheduleForm({ card, stages, token, onDone }) {
+export function ScheduleForm({ card, cards, stages, token, onDone }) {
+  const targets = cards?.length ? cards : [card];
+  const many = targets.length > 1;
+  const [mode, setMode] = useState('group');   // group = everyone same time & link; slots = one after another
+  const [progress, setProgress] = useState(0);
+  card = card || targets[0];
   const [form, setForm] = useState({ stage: stages.includes(card.stage) ? card.stage : stages.find((s) => /interview/i.test(s)) || card.stage, date: '', time: '10:00', duration_minutes: 45, meeting_link: '', interviewer: '', notes: '' });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -42,13 +58,30 @@ export function ScheduleForm({ card, stages, token, onDone }) {
     if (!form.date) return setError('Choose a date.');
     setSaving(true); setError('');
     try {
-      const scheduled_at = new Date(`${form.date}T${form.time || '10:00'}`).toISOString();
-      await apiRequest(`/api/applications/${card.id}/schedule`, { method: 'POST', body: JSON.stringify({ ...form, scheduled_at }) });
-      onDone('Interview scheduled and the candidate was notified.');
+      const start = new Date(`${form.date}T${form.time || '10:00'}`);
+      const minutes = Number(form.duration_minutes) || 45;
+      const { ok, failed } = await inBatches(targets, (target) => {
+        const index = targets.indexOf(target);
+        const when = mode === 'slots' ? new Date(start.getTime() + index * minutes * 60000) : start;
+        // Separate slots get their own meeting room unless the recruiter typed a link
+        const link = mode === 'slots' && many && !form.meeting_link ? jitsiLink(target) : form.meeting_link;
+        return apiRequest(`/api/applications/${target.id}/schedule`, { method: 'POST', body: JSON.stringify({ ...form, meeting_link: link, scheduled_at: when.toISOString() }) });
+      }, setProgress);
+      if (failed.length) setError(`${failed.length} could not be scheduled: ${failed.map((f) => f.name).join(', ')}`);
+      if (ok) onDone(many ? `${ok} interview${ok > 1 ? 's' : ''} scheduled${mode === 'group' ? ' at the same time' : ' one after another'}. Candidates were notified.` : 'Interview scheduled and the candidate was notified.');
     } catch (err) { setError(friendlyError(err)); } finally { setSaving(false); }
   };
   return (
     <form onSubmit={submit} className="grid gap-3 text-sm">
+      {many && (
+        <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3">
+          <p className="font-bold text-slate-800">{targets.length} candidates selected</p>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setMode('group')} className={`rounded-xl border px-3 py-2 text-left text-xs ${mode === 'group' ? 'border-blue-400 bg-white font-bold text-blue-800' : 'border-slate-200 text-slate-600'}`}>Same time<br /><span className="font-normal">Group interview, one meeting link</span></button>
+            <button type="button" onClick={() => setMode('slots')} className={`rounded-xl border px-3 py-2 text-left text-xs ${mode === 'slots' ? 'border-blue-400 bg-white font-bold text-blue-800' : 'border-slate-200 text-slate-600'}`}>One after another<br /><span className="font-normal">Back-to-back slots of the duration below</span></button>
+          </div>
+        </div>
+      )}
       <label className="font-semibold text-slate-700">Round<select value={form.stage} onChange={set('stage')} className={`${inputClass} mt-1`}>{stages.map((s) => <option key={s}>{s}</option>)}</select></label>
       <div className="grid grid-cols-2 gap-3">
         <label className="font-semibold text-slate-700">Date<input type="date" value={form.date} onChange={set('date')} className={`${inputClass} mt-1`} /></label>
@@ -72,7 +105,7 @@ export function ScheduleForm({ card, stages, token, onDone }) {
       <label className="font-semibold text-slate-700">Interviewer<input value={form.interviewer} onChange={set('interviewer')} placeholder="e.g. Tech Lead" className={`${inputClass} mt-1`} /></label>
       <label className="font-semibold text-slate-700">Notes for the candidate<textarea value={form.notes} onChange={set('notes')} rows={3} className={`${inputClass} mt-1`} placeholder="What to prepare, who will join..." /></label>
       {error && <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-red-700">{error}</p>}
-      <button disabled={saving} className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-bold text-white disabled:opacity-60">{saving ? <Loader2 size={17} className="animate-spin" /> : <CalendarClock size={17} />} Schedule & notify</button>
+      <button disabled={saving} className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-bold text-white disabled:opacity-60">{saving ? <Loader2 size={17} className="animate-spin" /> : <CalendarClock size={17} />} {saving && many ? `Scheduling ${progress}/${targets.length}...` : many ? `Schedule ${targets.length} & notify` : 'Schedule & notify'}</button>
     </form>
   );
 }
@@ -301,6 +334,25 @@ export default function HiringPipeline({ jobId, onClose }) {
   const [notice, setNotice] = useState('');
   const [dialog, setDialog] = useState(null); // { type, card }
   const [dragId, setDragId] = useState(null);
+  const [selected, setSelected] = useState({});        // card id -> true (bulk actions)
+  const [bulkStage, setBulkStage] = useState('');
+  const [bulkBusy, setBulkBusy] = useState('');
+  const selectedCards = data ? data.cards.filter((c) => selected[c.id]) : [];
+  const toggle = (id) => setSelected((cur) => { const next = { ...cur }; if (next[id]) delete next[id]; else next[id] = true; return next; });
+  const toggleColumn = (cards, on) => setSelected((cur) => { const next = { ...cur }; cards.forEach((c) => { if (on) next[c.id] = true; else delete next[c.id]; }); return next; });
+  const bulkMove = async (stage, note = '') => {
+    const targets = selectedCards.filter((c) => c.stage !== stage);
+    if (!stage || !targets.length) return;
+    setError(''); setBulkBusy(`Moving 0/${targets.length}...`);
+    const { ok, failed } = await inBatches(targets,
+      (card) => apiRequest(`/api/applications/${card.id}/stage`, { method: 'POST', body: JSON.stringify({ stage, note }) }),
+      (n) => setBulkBusy(`Moving ${n}/${targets.length}...`));
+    setBulkBusy('');
+    setSelected({});
+    if (ok) setNotice(`${ok} candidate${ok > 1 ? 's' : ''} moved to ${stage}. They were notified.`);
+    if (failed.length) setError(`${failed.length} could not be moved: ${failed.map((f) => f.name).join(', ')}`);
+    load();
+  };
 
   const load = () => apiRequest(`/api/jobs/${jobId}/pipeline`).then(setData).catch((e) => setError(friendlyError(e)));
   useEffect(() => { load(); }, [jobId]);
@@ -315,7 +367,7 @@ export default function HiringPipeline({ jobId, onClose }) {
     load();
   };
 
-  const done = (message) => { setDialog(null); setNotice(message); load(); };
+  const done = (message) => { setDialog(null); setSelected({}); setNotice(message); load(); };
   const columns = data ? [...data.stages, REJECTED] : [];
 
   return (
@@ -355,8 +407,11 @@ export default function HiringPipeline({ jobId, onClose }) {
                   onDrop={() => { const card = data.cards.find((c) => c.id === dragId); if (card) moveCard(card, stage); setDragId(null); }}
                   className={`flex w-72 shrink-0 flex-col rounded-2xl border p-3 ${rejected ? 'border-red-100 bg-red-50/50' : 'border-slate-200 bg-slate-100/70'}`}
                 >
-                  <h3 className="mb-3 flex items-center justify-between px-1 text-sm font-extrabold text-slate-800">
-                    {stage}<span className={`rounded-full px-2 py-0.5 text-xs ${rejected ? 'bg-red-100 text-red-700' : 'bg-white text-slate-600'}`}>{cards.length}</span>
+                  <h3 className="mb-3 flex items-center justify-between gap-2 px-1 text-sm font-extrabold text-slate-800">
+                    <label className="flex min-w-0 items-center gap-2">
+                      {cards.length > 0 && <input type="checkbox" aria-label={`Select all in ${stage}`} title="Select all" checked={cards.every((c) => selected[c.id])} onChange={(e) => toggleColumn(cards, e.target.checked)} className="h-4 w-4 accent-blue-600" />}
+                      <span className="truncate">{stage}</span>
+                    </label><span className={`rounded-full px-2 py-0.5 text-xs ${rejected ? 'bg-red-100 text-red-700' : 'bg-white text-slate-600'}`}>{cards.length}</span>
                   </h3>
                   <div className="flex-1 space-y-3">
                     {cards.map((card) => {
@@ -364,9 +419,9 @@ export default function HiringPipeline({ jobId, onClose }) {
                       const next = data.stages[index + 1];
                       const prev = data.stages[index - 1];
                       return (
-                        <article key={card.id} draggable onDragStart={() => setDragId(card.id)} className="cursor-grab rounded-xl border border-slate-200 bg-white p-3 shadow-sm active:cursor-grabbing">
+                        <article key={card.id} draggable onDragStart={() => setDragId(card.id)} className={`cursor-grab rounded-xl border bg-white p-3 shadow-sm active:cursor-grabbing ${selected[card.id] ? 'border-blue-400 ring-2 ring-blue-100' : 'border-slate-200'}`}>
                           <div className="flex items-start gap-2">
-                            <GripVertical size={16} className="mt-0.5 shrink-0 text-slate-300" />
+                            <input type="checkbox" checked={Boolean(selected[card.id])} onChange={() => toggle(card.id)} aria-label={`Select ${card.name}`} className="mt-1 h-4 w-4 shrink-0 accent-blue-600" />
                             <div className="min-w-0 flex-1">
                               <p className="truncate font-bold text-slate-900">{card.name}</p>
                               {card.headline && <p className="truncate text-xs text-slate-500">{card.headline}</p>}
@@ -404,12 +459,36 @@ export default function HiringPipeline({ jobId, onClose }) {
           </div>
         )}
 
+        {data && tab === 'board' && selectedCards.length > 0 && (
+          <div className="sticky bottom-0 z-20 mx-auto mt-2 flex max-w-5xl flex-wrap items-center gap-2 rounded-2xl border border-blue-200 bg-white p-3 shadow-2xl">
+            <span className="rounded-full bg-blue-600 px-3 py-1 text-sm font-bold text-white">{selectedCards.length} selected</span>
+            <select value={bulkStage} onChange={(e) => setBulkStage(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm" aria-label="Move selected to stage">
+              <option value="">Move to stage…</option>
+              {data.stages.map((s) => <option key={s}>{s}</option>)}
+            </select>
+            <button type="button" disabled={!bulkStage || Boolean(bulkBusy)} onClick={() => bulkMove(bulkStage)} className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><ArrowRight size={15} /> Move</button>
+            <button type="button" disabled={Boolean(bulkBusy)} onClick={() => setDialog({ type: 'bulk-schedule' })} className="flex items-center gap-1.5 rounded-xl border border-blue-200 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-50"><Video size={15} /> Schedule interview</button>
+            <button type="button" disabled={Boolean(bulkBusy)} onClick={() => setDialog({ type: 'bulk-reject' })} className="flex items-center gap-1.5 rounded-xl border border-red-200 px-4 py-2 text-sm font-bold text-red-600 hover:bg-red-50 disabled:opacity-50"><XCircle size={15} /> Reject</button>
+            {bulkBusy && <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-600"><Loader2 size={15} className="animate-spin" /> {bulkBusy}</span>}
+            <button type="button" onClick={() => setSelected({})} className="ml-auto rounded-xl px-3 py-2 text-sm font-bold text-slate-500 hover:bg-slate-100">Clear</button>
+          </div>
+        )}
         {data && tab === 'settings' && <div className="mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white p-6"><StageSettings data={data} jobId={jobId} onSaved={load} /></div>}
         {data && tab === 'fairness' && <div className="mx-auto max-w-6xl rounded-2xl border border-slate-200 bg-slate-50 p-6"><FairnessReport jobId={jobId} /></div>}
         {data && tab === 'test' && <div className="mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white p-6"><AssessmentBuilder data={data} jobId={jobId} onSaved={load} /></div>}
       </main>
 
       {dialog?.type === 'schedule' && <Modal title={`Schedule interview · ${dialog.card.name}`} onClose={() => setDialog(null)}><ScheduleForm card={dialog.card} stages={data.stages} onDone={done} /></Modal>}
+      {dialog?.type === 'bulk-schedule' && <Modal title={`Schedule interview · ${selectedCards.length} candidates`} onClose={() => setDialog(null)}><ScheduleForm cards={selectedCards} stages={data.stages} onDone={done} /></Modal>}
+      {dialog?.type === 'bulk-reject' && (
+        <Modal title={`Reject ${selectedCards.length} candidates`} onClose={() => setDialog(null)}>
+          <p className="text-sm leading-6 text-slate-600">Each candidate will be notified politely and receive personalised improvement tips.</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button type="button" onClick={() => setDialog(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700">Cancel</button>
+            <button type="button" onClick={() => { setDialog(null); bulkMove(REJECTED, 'Rejected by recruiter'); }} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">Reject {selectedCards.length}</button>
+          </div>
+        </Modal>
+      )}
       {dialog?.type === 'questions' && <Modal wide title={`Suggested interview questions · ${dialog.card.name}`} onClose={() => setDialog(null)}><InterviewQuestions card={dialog.card} /></Modal>}
       {dialog?.type === 'offer' && <Modal title={`Send offer · ${dialog.card.name}`} onClose={() => setDialog(null)}><OfferForm card={dialog.card} job={data.job} onDone={done} /></Modal>}
       {dialog?.type === 'reject' && (
