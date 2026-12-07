@@ -11,7 +11,7 @@ from security_layer import inspect_request
 
 
 def scope(path="/api/jobs", method="GET", query=b"", headers=None):
-    base = {b"x-requested-with": b"TalentVerifyAI", b"user-agent": b"Mozilla/5.0"}
+    base = {b"x-requested-with": b"Talquev", b"user-agent": b"Mozilla/5.0"}
     base.update(headers or {})
     return {"type": "http", "method": method, "path": path, "raw_path": path.encode(), "query_string": query,
             "headers": list(base.items())}

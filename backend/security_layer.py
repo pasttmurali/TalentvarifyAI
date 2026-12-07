@@ -9,7 +9,7 @@ Every HTTP request passes through `SecurityMiddleware` before it reaches any rou
    - vulnerability-scanner paths (/.env, /.git, wp-admin, *.php …) and scanner user agents;
    - SQL / NoSQL injection and script injection in the URL;
    - MongoDB operator keys ("$where", "$ne" …) anywhere in JSON bodies;
-   - API calls without the app's `X-Requested-With: TalentVerifyAI` header (scripts and bots
+   - API calls without the app's `X-Requested-With: Talquev` header (scripts and bots
      that are not our browser app), and state-changing calls from foreign Origins (CSRF).
 3. Rate limits per IP: a strict limit for each sensitive route group (login, OTP, AI, uploads,
    admin…) plus an overall limit. Exceeding limits repeatedly blocks the IP.
@@ -40,7 +40,7 @@ def remember_user(user):
     if isinstance(holder, dict):
         holder["user"] = user
 
-APP_HEADER = "talentverifyai"
+APP_HEADERS = {"talquev", "talentverifyai"}   # new name; the old one stays accepted for cached pages
 MAX_BODY_BYTES = 12 * 1024 * 1024
 BLOCK_MINUTES = int(os.getenv("WAF_BLOCK_MINUTES", "30") or 30)
 WAF_ENABLED = os.getenv("WAF_ENABLED", "true").strip().lower() != "false"
@@ -215,7 +215,7 @@ def inspect_request(scope, body=None):
     if method == "OPTIONS" or not path.startswith("/api/"):
         return None
     if not path.startswith(HEADER_EXEMPT):
-        if headers.get(b"x-requested-with", b"").decode("latin-1").strip().lower() != APP_HEADER:
+        if headers.get(b"x-requested-with", b"").decode("latin-1").strip().lower() not in APP_HEADERS:
             return "missing application header"
         origin = headers.get(b"origin", b"").decode("latin-1").rstrip("/").lower()
         if method in {"POST", "PUT", "PATCH", "DELETE"} and origin and _allowed_origins and origin not in _allowed_origins:
