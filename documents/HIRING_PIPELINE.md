@@ -1,7 +1,6 @@
 # Hiring Pipeline
 
-TalentVerifyAI supports a multi-round hiring process similar to large tech employers (for example
-WSO2): **Application → Screening → Online Assessment → Interviews → HR → Offer → Hired**.
+TalentVerifyAI supports a multi-round hiring process similar to large tech employers: **Application → Screening → Online Assessment → Interviews → HR → Offer → Hired**.
 Recruiters choose the rounds for each job. Candidates see their progress, take the online test,
 join interviews and accept offers from their dashboard.
 
@@ -48,7 +47,7 @@ with three tabs.
 - **Reconsider** moves a rejected candidate back into the pipeline.
 
 ### 2.2 Rounds & rules
-- **Presets**: *Full-time (WSO2 style)*, *Internship*, *Non-technical*. You can also add, remove
+- **Presets**: *Full-time*, *Internship*, *Non-technical*. You can also add, remove
   and reorder rounds (2–10 rounds).
 - Round names decide features automatically:
 

@@ -180,7 +180,7 @@ function StageSettings({ data, jobId, onSaved }) {
     } catch (err) { setMsg(friendlyError(err)); }
   };
   const presets = {
-    'Full-time (WSO2 style)': ['Applied', 'Screening', 'Online Assessment', 'Technical Interview', 'Architecture Interview', 'HR Interview', 'Offer', 'Hired'],
+    'Full-time': ['Applied', 'Screening', 'Online Assessment', 'Technical Interview', 'Architecture Interview', 'HR Interview', 'Offer', 'Hired'],
     Internship: ['Applied', 'Screening', 'Online Assessment', 'Interview', 'Offer', 'Hired'],
     'Non-technical': ['Applied', 'Screening', 'Interview', 'HR Interview', 'Offer', 'Hired'],
   };

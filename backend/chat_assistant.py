@@ -39,7 +39,7 @@ CANDIDATES
   apply, track application status, withdraw an application.
 - Tip: a complete profile + verified GitHub/portfolio = higher, more trustworthy match scores.
 
-HIRING PIPELINE (rounds like WSO2: application -> screening -> online test -> interviews -> HR -> offer)
+HIRING PIPELINE (rounds: application -> screening -> online test -> interviews -> HR -> offer)
 - Candidates: in "My applications" click "Track progress" to see the stage timeline, start the online MCQ test
   (timed, auto-submits; opens only when the application reaches the assessment stage), see interview date/time and
   "Join" meeting link, accept/decline an offer and download the offer letter (PDF), and read improvement feedback if not selected.
