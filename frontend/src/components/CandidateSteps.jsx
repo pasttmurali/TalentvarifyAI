@@ -86,38 +86,115 @@ function TestSetup({ jobId, onDone }) {
   );
 }
 
-const DIMENSIONS = [['communication', 'Communication'], ['problem_solving', 'Problem solving'], ['teamwork', 'Teamwork'], ['ownership', 'Ownership']];
-
-function InterviewScorecard({ applicationId, onSaved }) {
+/**
+ * Interview scorecard. The recruiter sets up the categories for each job (name, weight, 1-5 or
+ * 1-10 scale) once, then marks every candidate against them. The weighted result feeds the
+ * Structured Interview part of the final score.
+ */
+function InterviewScorecard({ applicationId, jobId, onSaved }) {
+  const [criteria, setCriteria] = useState(null);
+  const [custom, setCustom] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState([]);
   const [scores, setScores] = useState({});
   const [notes, setNotes] = useState('');
   const [msg, setMsg] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!jobId) return;
+    apiRequest(`/api/jobs/${jobId}/interview-criteria`).then((d) => { setCriteria(d.criteria); setCustom(d.custom); }).catch((e) => setMsg(friendlyError(e)));
+  }, [jobId]);
+
+  const totalWeight = (criteria || []).reduce((sum, c) => sum + Number(c.weight || 1), 0) || 1;
+  const rated = (criteria || []).filter((c) => scores[c.key]);
+  const ratedWeight = rated.reduce((sum, c) => sum + Number(c.weight || 1), 0);
+  const preview = ratedWeight ? Math.round(rated.reduce((sum, c) => sum + Number(c.weight || 1) * scores[c.key] / c.max_score, 0) / ratedWeight * 100) : null;
+
   const save = async () => {
-    const scorecard = Object.fromEntries(Object.entries(scores).map(([key, score]) => [key, { score: Number(score), max_score: 5 }]));
-    if (!Object.keys(scorecard).length) return setMsg('Rate at least one area.');
+    const scorecard = Object.fromEntries(rated.map((c) => [c.key, { score: Number(scores[c.key]), max_score: c.max_score }]));
+    if (!Object.keys(scorecard).length) return setMsg('Rate at least one category.');
     try {
       await apiRequest(`/api/applications/${applicationId}/interviews`, { method: 'POST', body: JSON.stringify({ scorecard, notes }) });
-      setMsg('Interview result saved. It counts toward the Structured Interview score.'); setScores({}); setNotes(''); onSaved?.();
+      setMsg(`Interview result saved (${preview}%). It counts toward the Structured Interview score.`); setScores({}); setNotes(''); onSaved?.();
     } catch (e) { setMsg(friendlyError(e)); }
   };
+  const startEdit = () => { setDraft((criteria || []).map((c) => ({ ...c }))); setEditing(true); setMsg(''); };
+  const setRow = (i, patch) => setDraft(draft.map((c, k) => (k === i ? { ...c, ...patch } : c)));
+  const saveCriteria = async () => {
+    setSaving(true); setMsg('');
+    try {
+      const d = await apiRequest(`/api/jobs/${jobId}/interview-criteria`, { method: 'PUT', body: JSON.stringify({ criteria: draft }) });
+      setCriteria(d.criteria); setCustom(true); setEditing(false); setScores({});
+      setMsg('Interview categories saved for this job. They apply to every candidate of this job.');
+    } catch (e) { setMsg(friendlyError(e)); } finally { setSaving(false); }
+  };
+  const presets = {
+    'Technical': [['Technical knowledge', 3], ['Problem solving', 3], ['Coding / system design', 2], ['Communication', 1]],
+    'HR / culture': [['Communication', 2], ['Attitude & motivation', 2], ['Teamwork', 1], ['Culture fit', 1]],
+    'Leadership': [['Decision making', 2], ['People management', 2], ['Ownership', 1], ['Communication', 1]],
+  };
+
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4">
-      <p className="font-bold text-slate-900">Record interview result</p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        {DIMENSIONS.map(([key, label]) => (
-          <div key={key}>
-            <p className="text-xs font-semibold text-slate-600">{label}</p>
-            <div className="mt-1 flex gap-1">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button key={n} type="button" onClick={() => setScores({ ...scores, [key]: n })}
-                  className={`h-9 w-9 rounded-lg text-sm font-bold ${Number(scores[key]) === n ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-blue-50'}`}>{n}</button>
-              ))}
-            </div>
-          </div>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-bold text-slate-900">Record interview result</p>
+        {jobId && !editing && <button type="button" onClick={startEdit} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">⚙ Set up categories{custom ? '' : ' (default)'}</button>}
       </div>
-      <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Interview notes (what went well, concerns)…" className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm" />
-      <button type="button" onClick={save} className="mt-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">Save interview result</button>
+
+      {editing ? (
+        <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+          <p className="text-xs text-slate-600">Add the categories you want to mark for this job. A higher <strong>weight</strong> makes that category count more in the final interview score.</p>
+          <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+            <span className="py-1 font-semibold text-slate-500">Quick start:</span>
+            {Object.entries(presets).map(([name, rows]) => (
+              <button key={name} type="button" onClick={() => setDraft(rows.map(([label, weight]) => ({ label, weight, max_score: 5 })))} className="rounded-full border border-blue-200 bg-white px-2.5 py-1 font-bold text-blue-700 hover:bg-blue-50">{name}</button>
+            ))}
+          </div>
+          <div className="mt-3 space-y-2">
+            <div className="grid grid-cols-[1fr_70px_90px_32px] gap-2 px-1 text-[11px] font-bold uppercase text-slate-400"><span>Category</span><span>Weight</span><span>Scale</span><span /></div>
+            {draft.map((c, i) => (
+              <div key={i} className="grid grid-cols-[1fr_70px_90px_32px] items-center gap-2">
+                <input value={c.label} onChange={(e) => setRow(i, { label: e.target.value })} placeholder="e.g. Database design" maxLength={60} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm" />
+                <input type="number" min="1" max="100" value={c.weight} onChange={(e) => setRow(i, { weight: e.target.value })} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm" aria-label="Weight" />
+                <select value={c.max_score} onChange={(e) => setRow(i, { max_score: Number(e.target.value) })} className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm" aria-label="Scale">
+                  <option value={5}>1 – 5</option><option value={10}>1 – 10</option>
+                </select>
+                <button type="button" onClick={() => setDraft(draft.filter((_, k) => k !== i))} aria-label="Remove category" className="rounded-lg p-1.5 text-red-400 hover:bg-red-50">✕</button>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {draft.length < 12 && <button type="button" onClick={() => setDraft([...draft, { label: '', weight: 1, max_score: 5 }])} className="rounded-lg border border-dashed border-blue-300 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50">+ Add category</button>}
+            <span className="flex-1" />
+            <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600">Cancel</button>
+            <button type="button" disabled={saving || !draft.some((c) => c.label.trim())} onClick={saveCriteria} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save categories'}</button>
+          </div>
+        </div>
+      ) : !criteria ? (
+        <p className="mt-3 text-sm text-slate-500">Loading categories…</p>
+      ) : (
+        <>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {criteria.map((c) => (
+              <div key={c.key}>
+                <p className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                  <span>{c.label}</span>
+                  <span className="text-[10px] text-slate-400">weight {Math.round(Number(c.weight || 1) / totalWeight * 100)}%</span>
+                </p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {Array.from({ length: c.max_score }, (_, k) => k + 1).map((n) => (
+                    <button key={n} type="button" onClick={() => setScores({ ...scores, [c.key]: n })}
+                      className={`h-8 rounded-lg text-sm font-bold ${c.max_score > 5 ? 'w-7' : 'w-9'} ${Number(scores[c.key]) === n ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-blue-50'}`}>{n}</button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          {preview !== null && <p className="mt-3 text-sm font-semibold text-slate-700">Interview score: <span className="text-blue-700">{preview}%</span>{rated.length < criteria.length ? ` (${rated.length}/${criteria.length} categories rated)` : ''}</p>}
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Interview notes (what went well, concerns)…" className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm" />
+          <button type="button" onClick={save} className="mt-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">Save interview result</button>
+        </>
+      )}
       {msg && <p className="mt-2 text-sm font-semibold text-blue-700">{msg}</p>}
     </div>
   );
@@ -300,7 +377,7 @@ export default function CandidateSteps({ application, onClose, onChanged }) {
                       </ul>
                     ) : <p className="mt-1 text-sm text-slate-500">No meeting scheduled for this step yet.</p>}
                   </div>
-                  <InterviewScorecard applicationId={application.id} onSaved={load} />
+                  <InterviewScorecard applicationId={application.id} jobId={application.jobId} onSaved={load} />
                 </>
               )}
 

@@ -4,7 +4,8 @@ from database import db
 from validation import clean_text
 from domain import AI_CATEGORIES, DEFAULT_WEIGHTS, PROFILE_CATEGORIES, ScoreWeights, audit, duration_months, identifier, normalized, utcnow
 from enterprise_evaluation import (DECISIONS, DEFAULT_BANDS, evaluate_eligibility, normalized_stage,
-                                   pending_decision, profile_totals, recommendation, score_interview)
+                                   pending_decision, profile_totals, recommendation, score_interview,
+                                   score_interview_criteria, DEFAULT_INTERVIEW_CRITERIA)
 
 
 def clean(value):
@@ -334,6 +335,39 @@ def build_assessment_router(require_session):
         evaluations = [clean(x) for x in db.ai_evaluations.find({"application_id": application_id}).sort("created_at", -1)]
         return evaluations
 
+    def recruiter_job(user, job_id):
+        if user["role"] != "recruiter": raise HTTPException(403, "Only recruiters can manage interview categories.")
+        job = db.jobs.find_one({"id": job_id, "recruiterId": user["id"]})
+        if not job: raise HTTPException(404, "Job not found.")
+        return job
+
+    @router.get("/jobs/{job_id}/interview-criteria")
+    def get_interview_criteria(job_id: str, token: str):
+        job = recruiter_job(require_session(token), job_id)
+        return {"criteria": job.get("interview_criteria") or DEFAULT_INTERVIEW_CRITERIA, "custom": bool(job.get("interview_criteria"))}
+
+    @router.put("/jobs/{job_id}/interview-criteria")
+    def save_interview_criteria(job_id: str, payload: dict, token: str):
+        user = require_session(token); job = recruiter_job(user, job_id)
+        criteria, seen = [], set()
+        for raw in (payload.get("criteria") or [])[:12]:
+            label = " ".join(str(raw.get("label") or "").split())[:60]
+            if not label: continue
+            key = (str(raw.get("key") or "") or label).lower()
+            key = "".join(ch if ch.isalnum() else "_" for ch in key).strip("_")[:40] or identifier()[:8]
+            while key in seen: key += "_2"
+            seen.add(key)
+            try:
+                weight = max(1, min(100, int(raw.get("weight") or 1)))
+                max_score = 10 if int(raw.get("max_score") or 5) == 10 else 5
+            except (TypeError, ValueError):
+                raise HTTPException(422, "Weight and scale must be numbers.")
+            criteria.append({"key": key, "label": label, "weight": weight, "max_score": max_score})
+        if not criteria: raise HTTPException(422, "Add at least one interview category.")
+        db.jobs.update_one({"id": job["id"]}, {"$set": {"interview_criteria": criteria}})
+        audit(db, "interview_criteria_saved", user["id"], "job", job["id"], {"count": len(criteria)})
+        return {"criteria": criteria, "custom": True}
+
     @router.post("/applications/{application_id}/interviews")
     def interview(application_id: str, payload: dict, token: str):
         user = require_session(token); app = get_application(user, application_id)
@@ -341,7 +375,8 @@ def build_assessment_router(require_session):
         job = db.jobs.find_one({"id": app["jobId"]}); maximum = ScoreWeights.model_validate(job.get("scoring_weights", DEFAULT_WEIGHTS)).structured_interview
         try:
             if payload.get("scorecard"):
-                stage = score_interview(payload["scorecard"], maximum)
+                criteria = job.get("interview_criteria") or DEFAULT_INTERVIEW_CRITERIA
+                stage = score_interview_criteria(payload["scorecard"], criteria, maximum)
             else: # compatibility with the old marks input
                 old = float(payload.get("final_interview_score", 0)); stage = normalized_stage(old / maximum * 100 if maximum else 0, maximum)
         except (TypeError, ValueError) as exc: raise HTTPException(422, str(exc)) from exc

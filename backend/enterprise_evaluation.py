@@ -113,6 +113,34 @@ def normalized_stage(raw_score, maximum):
     return {"status": "completed", "raw_score": raw, "normalized_percentage": raw,
             "weighted_score": round(raw / 100 * maximum, 2), "max_score": maximum}
 
+DEFAULT_INTERVIEW_CRITERIA = [
+    {"key": "communication", "label": "Communication", "weight": 1, "max_score": 5},
+    {"key": "problem_solving", "label": "Problem solving", "weight": 1, "max_score": 5},
+    {"key": "teamwork", "label": "Teamwork", "weight": 1, "max_score": 5},
+    {"key": "ownership", "label": "Ownership", "weight": 1, "max_score": 5},
+]
+
+
+def score_interview_criteria(scorecard, criteria, maximum):
+    """Weighted interview score from the recruiter's own categories (each scored 1..max_score)."""
+    clean, total_weight, weighted = {}, 0.0, 0.0
+    for c in criteria:
+        if c["key"] not in scorecard:
+            continue
+        item = scorecard[c["key"]]
+        score = float(item.get("score", 0)); max_score = float(c.get("max_score", 5))
+        if score < 1 or score > max_score:
+            raise ValueError(f"{c['label']} must be scored from 1 to {max_score:g}.")
+        weight = float(c.get("weight", 1))
+        clean[c["key"]] = {"score": score, "max_score": max_score, "weight": weight, "label": c["label"]}
+        total_weight += weight; weighted += weight * score / max_score
+    if not clean or total_weight <= 0:
+        raise ValueError("Score at least one interview category.")
+    percentage = round(weighted / total_weight * 100, 2)
+    return {"status": "completed", "scorecard": clean, "normalized_percentage": percentage,
+            "weighted_score": round(percentage / 100 * maximum, 2), "max_score": maximum}
+
+
 def score_interview(scorecard, maximum):
     present = []
     clean = {}
